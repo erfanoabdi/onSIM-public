@@ -11,8 +11,12 @@ let requested=false
 let unlockListenersInstalled=false
 const permissionPromptKey='onsim.microphonePermissionPrompted'
 
-function audioContext(){
-  if(!context||context.state==='closed')context=new AudioContext()
+export function audioContext(){
+  if(!context||context.state==='closed'){
+    const ctx=new AudioContext()
+    ctx.onstatechange=()=>{callAudioState.playback=ctx.state==='running'?'ready':'locked'}
+    context=ctx
+  }
   return context
 }
 

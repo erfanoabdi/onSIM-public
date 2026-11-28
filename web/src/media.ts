@@ -1,4 +1,5 @@
 import { api, post } from './api'
+import { audioContext } from './callAudio'
 
 export interface CallMediaStatus {
   phase:'waiting_for_permission'|'negotiating'|'bridged'|'recovering'|'timeout'|'failed'
@@ -45,17 +46,21 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
   track.onended=()=>update({phase:'failed',error:'MICROPHONE_DISCONNECTED'})
   track.onmute=()=>update({phase:'recovering',error:'MICROPHONE_MUTED_BY_BROWSER'})
   track.onunmute=()=>update({phase:status.phase==='bridged'?'bridged':'negotiating',error:undefined})
-  const context=new AudioContext()
-  await context.resume()
+  // Call activation arrives asynchronously. Use the context unlocked by the
+  // page gesture and let WebRTC negotiate even if playback is still suspended.
+  const context=audioContext()
   const microphone=context.createMediaStreamSource(stream)
   const outgoing=context.createMediaStreamDestination()
   microphone.connect(outgoing)
   const outgoingTrack=outgoing.stream.getAudioTracks()[0]
   if(!outgoingTrack)throw new Error('OUTGOING_AUDIO_TRACK_MISSING')
   pc.addTrack(outgoingTrack,outgoing.stream)
-  const audio=document.createElement('audio')
-  audio.autoplay=true
-  pc.ontrack=e=>{audio.srcObject=e.streams[0]||new MediaStream([e.track]);audio.play().catch(()=>{})}
+  let remoteAudio:MediaStreamAudioSourceNode|undefined
+  pc.ontrack=e=>{
+    remoteAudio?.disconnect()
+    remoteAudio=context.createMediaStreamSource(new MediaStream([e.track]))
+    remoteAudio.connect(context.destination)
+  }
   let disconnectTimer:number|undefined
   pc.onconnectionstatechange=()=>{
     if(pc.connectionState==='connected'){
@@ -91,7 +96,7 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
   update({phase:'negotiating'})
   let stopped=false
   let backendPoll:number|undefined
-  const cleanup=()=>{if(stopped)return;stopped=true;clearInterval(meter);if(backendPoll)clearInterval(backendPoll);if(disconnectTimer)clearTimeout(disconnectTimer);stream.getTracks().forEach(t=>t.stop());outgoing.stream.getTracks().forEach(t=>t.stop());pc.close();audio.remove();void context.close()}
+  const cleanup=()=>{if(stopped)return;stopped=true;clearInterval(meter);if(backendPoll)clearInterval(backendPoll);if(disconnectTimer)clearTimeout(disconnectTimer);pc.ontrack=null;remoteAudio?.disconnect();microphone.disconnect();stream.getTracks().forEach(t=>t.stop());outgoing.stream.getTracks().forEach(t=>t.stop());pc.close()}
   const playTestTone=async()=>{
     if(stopped||pc.connectionState!=='connected')throw new Error('MEDIA_NOT_CONNECTED')
     await context.resume()
@@ -114,9 +119,18 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
     const offer=await pc.createOffer()
     await pc.setLocalDescription(offer)
     await new Promise<void>((resolve,reject)=>{
-      if(pc.iceGatheringState==='complete')return resolve()
-      const timer=setTimeout(()=>reject(new Error('ICE_TIMEOUT')),10000)
-      pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve()}}
+      const finish=()=>{
+        clearTimeout(timer)
+        pc.removeEventListener('icegatheringstatechange', onGatheringChange)
+        if(pc.localDescription?.sdp.includes('\na=candidate:'))resolve()
+        else reject(new Error('ICE_TIMEOUT'))
+      }
+      const onGatheringChange=()=>{if(pc.iceGatheringState==='complete')finish()}
+      // Firefox can keep gathering after a TURN server stops responding.
+      // Send the usable candidates already in the offer when the wait expires.
+      const timer=setTimeout(finish,6000)
+      pc.addEventListener('icegatheringstatechange',onGatheringChange)
+      onGatheringChange()
     })
     const answer=await post<{sdp:string;type:RTCSdpType;media?:BackendMediaStatus}>(`${base}/${callId}/media`,{sdp:pc.localDescription!.sdp,type:'offer'})
     await pc.setRemoteDescription(answer)

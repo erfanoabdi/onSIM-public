@@ -24,6 +24,7 @@ async function startMedia(){
   media.value={...media.value,phase:'negotiating',error:undefined}
   try{
     const session=await connectCallMedia(props.call.id,false,value=>{
+      if(destroyed)return
       media.value=value
       if(value.phase==='bridged'){retryAttempt=0;mediaError.value=''}
       if(value.phase==='failed'&&mediaSession.value){
@@ -33,6 +34,7 @@ async function startMedia(){
         scheduleMediaRetry()
       }
     })
+    if(destroyed){session.disconnect();return}
     mediaSession.value=session
     if(media.value.phase==='failed'){
       mediaSession.value=undefined
