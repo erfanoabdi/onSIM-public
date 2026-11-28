@@ -30,10 +30,10 @@ async function action(name:'answer'|'hangup'|'hold'|'voicemail'){
 function startReminders(){
   if(titleTimer)return
   let alternate=false
-  titleTimer=window.setInterval(()=>{alternate=!alternate;document.title=alternate?'📞 新来电':originalTitle},700)
+  titleTimer=window.setInterval(()=>{alternate=!alternate;document.title=alternate?'📞 Incoming call':originalTitle},700)
   try{stopRingtone=startIncomingRingtone()}catch{}
   if('Notification' in window&&Notification.permission==='granted'){
-    notification=new Notification('onSIM 新来电',{body:props.call.displayName||props.call.number,tag:`call-${props.call.id}`,requireInteraction:true})
+    notification=new Notification('onSIM · Incoming call',{body:props.call.displayName||props.call.number,tag:`call-${props.call.id}`,requireInteraction:true})
     notification.onclick=()=>window.focus()
   }
 }
@@ -60,27 +60,27 @@ onBeforeUnmount(stopReminders)
   <div class="incoming-backdrop" role="dialog" aria-modal="true" aria-labelledby="incoming-title">
     <section class="incoming-card">
       <div class="incoming-rings"><span><PhoneCall/></span></div>
-      <p class="eyebrow">新来电</p>
-      <h2 id="incoming-title">{{call.displayName||call.number||'未知号码'}}</h2>
-      <p class="incoming-meta"><Smartphone :size="15"/>{{operator||'手机号码'}} · {{call.filter?.label||'电话来电'}}</p>
-      <p v-if="busy==='answer'" class="incoming-progress">正在接听并建立音频连接…</p>
-      <p v-else-if="busy==='reject'" class="incoming-progress">正在拒接…</p>
-      <p v-else-if="busy==='hold'" class="incoming-progress">正在接通并挂起，请稍候…</p>
-      <p v-else-if="busy==='voicemail'" class="incoming-progress">正在转入语音信箱…</p>
-      <p v-if="error" class="incoming-error">操作失败：{{error}}</p>
-      <p v-if="state.snapshot?.settings.voicemailEnabled&&!busy" class="voicemail-countdown">无人接听时，语音信箱将在 {{voicemailRemaining}} 秒后自动接听</p>
-      <button v-if="callAudioState.playback!=='ready'" class="ringtone-enable" @click="enableRingtone">开启来电铃声</button>
+      <p class="eyebrow">Incoming call</p>
+      <h2 id="incoming-title">{{call.displayName||call.number||'Unknown number'}}</h2>
+      <p class="incoming-meta"><Smartphone :size="15"/>{{operator||'Mobile number'}} · {{call.filter?.label||'Cellular call'}}</p>
+      <p v-if="busy==='answer'" class="incoming-progress">Answering and connecting audio…</p>
+      <p v-else-if="busy==='reject'" class="incoming-progress">Declining…</p>
+      <p v-else-if="busy==='hold'" class="incoming-progress">Answering and placing on hold…</p>
+      <p v-else-if="busy==='voicemail'" class="incoming-progress">Sending to voicemail…</p>
+      <p v-if="error" class="incoming-error">Action failed: {{error}}</p>
+      <p v-if="state.snapshot?.settings.voicemailEnabled&&!busy" class="voicemail-countdown">Voicemail will answer in {{voicemailRemaining}} seconds if unanswered</p>
+      <button v-if="callAudioState.playback!=='ready'" class="ringtone-enable" @click="enableRingtone">Enable ringtone</button>
       <div class="incoming-actions">
         <button class="incoming-action reject" :disabled="Boolean(busy)" @click="action('hangup')">
-          <PhoneOff/><span>拒接</span>
+          <PhoneOff/><span>Decline</span>
         </button>
         <button class="incoming-action accept" :disabled="Boolean(busy)" @click="action('answer')">
-          <PhoneCall/><span>接听</span>
+          <PhoneCall/><span>Answer</span>
         </button>
       </div>
       <div class="incoming-secondary">
-        <button :disabled="Boolean(busy)" @click="action('hold')"><Pause/>挂起</button>
-        <button v-if="state.snapshot?.settings.voicemailEnabled" :disabled="Boolean(busy)" @click="action('voicemail')"><Voicemail/>转留言</button>
+        <button :disabled="Boolean(busy)" @click="action('hold')"><Pause/>Hold</button>
+        <button v-if="state.snapshot?.settings.voicemailEnabled" :disabled="Boolean(busy)" @click="action('voicemail')"><Voicemail/>Send to voicemail</button>
       </div>
     </section>
   </div>

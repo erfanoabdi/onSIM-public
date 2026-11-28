@@ -7,6 +7,19 @@ import static org.junit.Assert.assertThrows;
 import org.junit.Test;
 
 public class GatewayServiceTest {
+    @Test public void directUplinkCompletesPartialWritesAndRejectsAStalledTrack() throws Exception {
+        byte[] frame = new byte[640];
+        int[] written = {0};
+        GatewayService.writePcmFrame(frame, (data, offset, count) -> {
+            assertEquals(written[0], offset);
+            int chunk = Math.min(160, count);
+            written[0] += chunk;
+            return chunk;
+        });
+        assertEquals(frame.length, written[0]);
+        assertThrows(java.io.IOException.class, () -> GatewayService.writePcmFrame(frame, (d, o, c) -> 0));
+    }
+
     @Test public void duplicatesMonoSamplesIntoInterleavedStereo() {
         byte[] mono = new byte[]{0x01, 0x02, 0x03, 0x04};
         byte[] stereo = new byte[8];

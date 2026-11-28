@@ -32,7 +32,7 @@ export function initPWA() {
     installPrompt = undefined
     pwa.installable = false
     pwa.installed = true
-    pwa.message = 'onSIM 已添加到主屏幕'
+    pwa.message = 'onSIM was added to the Home Screen'
   })
   window.matchMedia('(display-mode: standalone)').addEventListener('change', () => {
     pwa.installed = standalone()
@@ -50,7 +50,7 @@ export async function installPWA() {
       installPrompt = undefined
       pwa.installable = false
     } else {
-      pwa.message = '已取消安装，可稍后再试'
+      pwa.message = 'Installation canceled. You can try again later.'
     }
   } finally {
     pwa.installing = false

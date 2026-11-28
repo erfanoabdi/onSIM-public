@@ -99,10 +99,10 @@ func TestStartHelpAndCallConversation(t *testing.T) {
 	foundHelp, foundPrompt, foundConfirm, foundCallLink := false, false, false, false
 	for _, request := range requests {
 		text, _ := request["text"].(string)
-		foundHelp = foundHelp || strings.Contains(text, "/call [号码]")
-		foundPrompt = foundPrompt || strings.Contains(text, "请输入要拨打")
-		foundConfirm = foundConfirm || strings.Contains(text, "请确认拨打")
-		if strings.Contains(text, "打开通话页面") {
+		foundHelp = foundHelp || strings.Contains(text, "/call [number]")
+		foundPrompt = foundPrompt || strings.Contains(text, "Enter the number to call")
+		foundConfirm = foundConfirm || strings.Contains(text, "Confirm: Call")
+		if strings.Contains(text, "Tap below to open the call page") {
 			markup, _ := request["reply_markup"].(map[string]any)
 			raw, _ := json.Marshal(markup)
 			foundCallLink = strings.Contains(string(raw), "https://onsim.local/t/call/")

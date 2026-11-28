@@ -1,0 +1,32 @@
+android_app_import {
+    name: "DariaOnSIMGW",
+    apk: "OnSIMGW.apk",
+    certificate: "platform",
+    privileged: true,
+    required: [
+        "daria-onsim-privapp-permissions",
+        "daria-onsim-default-permissions",
+        "daria-onsim-sysconfig",
+    ],
+}
+
+prebuilt_etc {
+    name: "daria-onsim-privapp-permissions",
+    src: "privapp-permissions-daria-onsim.xml",
+    sub_dir: "permissions",
+    filename_from_src: true,
+}
+
+prebuilt_etc {
+    name: "daria-onsim-default-permissions",
+    src: "default-permissions-daria-onsim.xml",
+    sub_dir: "default-permissions",
+    filename_from_src: true,
+}
+
+prebuilt_etc {
+    name: "daria-onsim-sysconfig",
+    src: "sysconfig-daria-onsim.xml",
+    sub_dir: "sysconfig",
+    filename_from_src: true,
+}

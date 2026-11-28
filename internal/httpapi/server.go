@@ -76,6 +76,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/calls/{id}/dtmf", s.require(s.dtmf))
 	s.mux.HandleFunc("POST /api/v1/calls/{id}/mute", s.require(s.mute))
 	s.mux.HandleFunc("POST /api/v1/calls/{id}/media", s.require(s.mediaOffer))
+	s.mux.HandleFunc("GET /api/v1/calls/{id}/media/ice", s.require(s.mediaICE))
 	s.mux.HandleFunc("GET /api/v1/calls/{id}/media/status", s.require(s.mediaStatus))
 	s.mux.HandleFunc("POST /api/v1/calls/{id}/recording/start", s.require(s.recordingStart))
 	s.mux.HandleFunc("POST /api/v1/calls/{id}/recording/stop", s.require(s.recordingStop))
@@ -104,6 +105,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/temp/call/{id}/hangup", s.tempRequire(s.hangup))
 	s.mux.HandleFunc("POST /api/v1/temp/call/{id}/dtmf", s.tempRequire(s.dtmf))
 	s.mux.HandleFunc("POST /api/v1/temp/call/{id}/media", s.tempRequire(s.mediaOffer))
+	s.mux.HandleFunc("GET /api/v1/temp/call/{id}/media/ice", s.tempRequire(s.mediaICE))
 	s.mux.HandleFunc("GET /api/v1/temp/call/{id}/media/status", s.tempRequire(s.mediaStatus))
 	s.mux.HandleFunc("POST /api/v1/temp/call/{id}/recording/start", s.tempRequire(s.recordingStart))
 	s.mux.HandleFunc("POST /api/v1/temp/call/{id}/recording/stop", s.tempRequire(s.recordingStop))
@@ -329,6 +331,14 @@ func (s *Server) mute(w http.ResponseWriter, r *http.Request) {
 	}
 	v, e := s.app.Mute(r.Context(), r.PathValue("id"), in.Muted)
 	result(w, v, e)
+}
+func (s *Server) mediaICE(w http.ResponseWriter, r *http.Request) {
+	if call := s.state.Call(r.PathValue("id")); call == nil || call.State == domain.CallEnded {
+		fail(w, http.StatusNotFound, "CALL_NOT_FOUND")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	jsonOut(w, http.StatusOK, map[string]any{"iceServers": s.media.ICEConfiguration("browser").ICEServers})
 }
 func (s *Server) mediaOffer(w http.ResponseWriter, r *http.Request) {
 	var in media.Offer
@@ -558,17 +568,17 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 func (s *Server) temporaryCall(w http.ResponseWriter, r *http.Request) {
 	callID, err := s.auth.ConsumeActionToken(r.Context(), r.PathValue("token"), "temp_call")
 	if err != nil {
-		http.Error(w, "链接无效或已过期", http.StatusForbidden)
+		http.Error(w, "This link is invalid or has expired.", http.StatusForbidden)
 		return
 	}
 	call := s.state.Call(callID)
 	if call == nil || (call.State != domain.CallIncoming && call.State != domain.CallAlerting && call.State != domain.CallActive) {
-		http.Error(w, "来电已经结束", http.StatusGone)
+		http.Error(w, "The call has ended.", http.StatusGone)
 		return
 	}
 	session, err := s.auth.CreateActionToken(r.Context(), "temp_session", callID, 3*time.Hour)
 	if err != nil {
-		http.Error(w, "无法创建临时会话", 500)
+		http.Error(w, "Could not create a temporary session.", 500)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "onsim_temp", Value: session, Path: "/api/v1/temp/", HttpOnly: true, Secure: isSecure(r), SameSite: http.SameSiteLaxMode, MaxAge: 10800})

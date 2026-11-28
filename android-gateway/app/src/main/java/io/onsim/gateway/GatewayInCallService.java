@@ -54,6 +54,12 @@ public class GatewayInCallService extends InCallService {
     }
 
     public static Call currentCall() { return current; }
+    public static boolean isGatewayMuted() {
+        GatewayInCallService service = instance;
+        android.telecom.CallAudioState state = service == null ? null : service.getCallAudioState();
+        return state != null && state.isMuted();
+    }
+
     public static void setGatewayMuted(boolean muted) {
         GatewayInCallService service = instance;
         if (service != null) service.setMuted(muted);

@@ -12,11 +12,11 @@ const dtmfHistory=ref('')
 const telegramBrowser=/Telegram/i.test(navigator.userAgent)
 const ended=computed(()=>call.value?.state==='ended'||call.value?.state==='failed')
 const mediaLabel=computed(()=>{
-  if(media.value.phase==='bridged')return '通话语音已连接'
-  if(media.value.phase==='waiting_for_permission')return '等待麦克风权限'
-  if(media.value.phase==='recovering')return '正在恢复通话语音…'
-  if(media.value.phase==='failed'||media.value.phase==='timeout')return '通话语音连接失败'
-  return '正在连接通话语音…'
+  if(media.value.phase==='bridged')return 'Call audio connected'
+  if(media.value.phase==='waiting_for_permission')return 'Waiting for microphone permission'
+  if(media.value.phase==='recovering')return 'Restoring call audio…'
+  if(media.value.phase==='failed'||media.value.phase==='timeout')return 'Call audio connection failed'
+  return 'Connecting call audio…'
 })
 const keys=['1','2','3','4','5','6','7','8','9','*','0','#']
 async function refresh(){
@@ -24,7 +24,7 @@ async function refresh(){
     const current=await api<Call>('/api/v1/temp/call')
     call.value=current
     if(current.state==='active'&&!current.held&&current.mediaOwner!=='voicemail')void startMedia(current.id)
-  }catch{if(!call.value)error.value='来电链接无效或已经结束'}
+  }catch{if(!call.value)error.value='This call link is invalid or the call has ended.'}
 }
 onMounted(async()=>{
   await refresh()
@@ -58,17 +58,17 @@ async function sendDTMF(key:string){playDTMFKey(key,150);dtmfHistory.value=(dtmf
 function openExternal(){window.open(location.href,'_blank','noopener')}
 onBeforeUnmount(()=>{mediaSession.value?.disconnect();if(pollTimer.value)clearInterval(pollTimer.value)})
 </script>
-<template><main class="temp-page"><div class="temp-brand"><Radio/>onSIM 临时通话</div>
-<button v-if="telegramBrowser" class="telegram-browser-note" @click="openExternal"><ExternalLink/>Telegram 内置浏览器可能无法持续使用麦克风，点击在外部浏览器打开</button>
-<section v-if="call" class="temp-call" :class="{held:call.held}"><div class="ring"><Pause v-if="call.held"/><Phone v-else/></div><p class="eyebrow">{{ended?'通话已结束':call.held?'通话已挂起':call.state==='incoming'?'来电':'通话中'}}</p><h1>{{call.displayName||call.number}}</h1><p>{{call.held?'对方正在等待':call.filter.label||'电话来电'}}</p>
+<template><main class="temp-page"><div class="temp-brand"><Radio/>onSIM Temporary call</div>
+<button v-if="telegramBrowser" class="telegram-browser-note" @click="openExternal"><ExternalLink/>Telegram may interrupt microphone access. Open in your browser.</button>
+<section v-if="call" class="temp-call" :class="{held:call.held}"><div class="ring"><Pause v-if="call.held"/><Phone v-else/></div><p class="eyebrow">{{ended?'Call ended':call.held?'Call on hold':call.state==='incoming'?'Incoming call':'In call'}}</p><h1>{{call.displayName||call.number}}</h1><p>{{call.held?'Caller waiting':call.filter.label||'Cellular call'}}</p>
 <div v-if="call.state==='active'&&!call.held&&call.mediaOwner!=='voicemail'" class="temp-media" :class="media.phase"><AudioLines/><span>{{mediaLabel}}</span></div>
-<div v-if="keypad&&!call.held&&!ended"><div class="dtmf-history"><small>按键记录</small><b>{{dtmfHistory||'尚未输入'}}</b></div><div class="keypad temp-keys"><button v-for="k in keys" :key="k" @click="sendDTMF(k)"><b>{{k}}</b></button></div></div>
+<div v-if="keypad&&!call.held&&!ended"><div class="dtmf-history"><small>Digits entered</small><b>{{dtmfHistory||'No digits entered'}}</b></div><div class="keypad temp-keys"><button v-for="k in keys" :key="k" @click="sendDTMF(k)"><b>{{k}}</b></button></div></div>
 <div v-if="!ended" class="temp-actions-grid">
-  <button v-if="call.state==='incoming'" class="temp-action answer" :disabled="busy" @click="act('answer')"><Phone/><span>接听</span></button>
-  <button v-if="call.state==='incoming'||!call.held" class="temp-action hold" :disabled="busy" @click="act('hold')"><Pause/><span>挂起</span></button>
-  <button v-if="call.held" class="temp-action answer" :disabled="busy" @click="act('resume')"><Play/><span>恢复</span></button>
-  <button v-if="voicemailEnabled&&(call.state==='incoming'||call.held)" class="temp-action voicemail" :disabled="busy" @click="act('voicemail')"><Voicemail/><span>转留言</span></button>
-  <button v-if="call.state==='active'&&!call.held&&call.mediaOwner!=='voicemail'" class="temp-action" @click="keypad=!keypad"><Grid3X3/><span>键盘</span></button>
-  <button class="temp-action danger" :disabled="busy" @click="act('hangup')"><PhoneOff/><span>{{call.state==='incoming'?'拒接':'挂断'}}</span></button>
-</div><p v-if="error" class="media-error">{{error}}</p><small>此页面只能控制当前通话，通话结束后权限失效。</small></section>
-<section v-else class="temp-call error-state"><PhoneOff/><h1>无法接听</h1><p>{{error||'正在连接设备…'}}</p></section></main></template>
+  <button v-if="call.state==='incoming'" class="temp-action answer" :disabled="busy" @click="act('answer')"><Phone/><span>Answer</span></button>
+  <button v-if="call.state==='incoming'||!call.held" class="temp-action hold" :disabled="busy" @click="act('hold')"><Pause/><span>Hold</span></button>
+  <button v-if="call.held" class="temp-action answer" :disabled="busy" @click="act('resume')"><Play/><span>Resume</span></button>
+  <button v-if="voicemailEnabled&&(call.state==='incoming'||call.held)" class="temp-action voicemail" :disabled="busy" @click="act('voicemail')"><Voicemail/><span>Send to voicemail</span></button>
+  <button v-if="call.state==='active'&&!call.held&&call.mediaOwner!=='voicemail'" class="temp-action" @click="keypad=!keypad"><Grid3X3/><span>Keypad</span></button>
+  <button class="temp-action danger" :disabled="busy" @click="act('hangup')"><PhoneOff/><span>{{call.state==='incoming'?'Decline':'Hang up'}}</span></button>
+</div><p v-if="error" class="media-error">{{error}}</p><small>You can control this call until it ends.</small></section>
+<section v-else class="temp-call error-state"><PhoneOff/><h1>Could not answer</h1><p>{{error||'Connecting to device…'}}</p></section></main></template>

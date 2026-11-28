@@ -37,8 +37,9 @@ sleep 8
   android.app.role.DIALER io.onsim.gateway 0
 "$adb_bin" -s "$serial" shell cmd role add-role-holder --user 0 \
   android.app.role.SMS io.onsim.gateway 0
-"$adb_bin" -s "$serial" shell am start \
-  -n io.onsim.gateway/.GatewayActivity --es token "$token"
+"$adb_bin" -s "$serial" shell am start-foreground-service \
+  -n io.onsim.gateway/.GatewayService --es token "$token"
+"$adb_bin" -s "$serial" shell am start -n io.onsim.gateway/.GatewayActivity
 "$adb_bin" -s "$serial" shell dumpsys package io.onsim.gateway | \
   grep -E 'CAPTURE_AUDIO_OUTPUT|READ_PRIVILEGED_PHONE_STATE|granted=true' | head -30
 echo "OnePlus 5 companion provisioned. Reboot once more before production acceptance."

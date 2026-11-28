@@ -12,10 +12,12 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioTrack;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.net.Uri;
@@ -56,6 +58,8 @@ import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Mac;
@@ -80,7 +84,7 @@ public class GatewayService extends Service {
     private volatile boolean running;
     private volatile boolean audioEnabled;
     private volatile boolean injectedMuted;
-    private volatile boolean rootUplinkActive;
+    private volatile boolean uplinkActive;
     private volatile boolean audioDownlinkOK;
     private volatile boolean audioUplinkOK;
     private volatile long audioDownlinkFrames;
@@ -91,6 +95,7 @@ public class GatewayService extends Service {
     private volatile int signalLevel = -1;
     private LocalServerSocket controlServer;
     private LocalServerSocket audioServer;
+    private volatile LocalSocket activeAudio;
     private PhoneStateListener signalListener;
 
     public static GatewayService instance() { return service; }
@@ -99,7 +104,7 @@ public class GatewayService extends Service {
         super.onCreate();
         service = this;
         createNotification();
-        startForeground(7600, notification("等待 USB/ADB 连接"));
+        startForeground(7600, notification("Waiting for USB/ADB connection"));
         qualifyAudio();
         registerSignalListener();
         running = true;
@@ -111,7 +116,7 @@ public class GatewayService extends Service {
         if (intent != null) {
             String token = intent.getStringExtra("token");
             if (token != null && token.length() >= 32) {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(TOKEN_KEY, token).apply();
+                gatewayPreferences().edit().putString(TOKEN_KEY, token).apply();
             }
         }
         return START_STICKY;
@@ -121,6 +126,10 @@ public class GatewayService extends Service {
         running = false;
         closeQuietly(controlServer);
         closeQuietly(audioServer);
+        closeAudioSocket(activeAudio);
+        if (signalListener != null) {
+            getSystemService(TelephonyManager.class).listen(signalListener, PhoneStateListener.LISTEN_NONE);
+        }
         executor.shutdownNow();
         service = null;
         super.onDestroy();
@@ -215,10 +224,9 @@ public class GatewayService extends Service {
                     break;
                 case "mute":
                     injectedMuted = data.getBoolean("muted");
-                    // While the root bridge owns uplink, Telecom mute remains
-                    // forced on to suppress the handset microphone. The web
-                    // mute control silences only the injected PCM stream.
-                    if (!rootUplinkActive) GatewayInCallService.setGatewayMuted(injectedMuted);
+                    // The media session owns handset-mic isolation while streaming.
+                    // Web mute silences only the injected PCM during that session.
+                    if (!uplinkActive) GatewayInCallService.setGatewayMuted(injectedMuted);
                     reply = response(id, new JSONObject());
                     break;
                 case "audio.enable":
@@ -229,7 +237,8 @@ public class GatewayService extends Service {
                         // Mute is scoped to one browser/SIP media session. A
                         // later handset-only call must not inherit that state.
                         injectedMuted = false;
-                        if (!rootUplinkActive) GatewayInCallService.setGatewayMuted(false);
+                        closeAudioSocket(activeAudio);
+                        if (!uplinkActive) GatewayInCallService.setGatewayMuted(false);
                     }
                     reply = response(id, new JSONObject());
                     break;
@@ -281,17 +290,25 @@ public class GatewayService extends Service {
     private void handleAudioSession(LocalSocket socket) {
         AudioRecord record = null;
         Socket uplink = null;
+        AudioTrack directUplink = null;
+        Future<?> directWriter = null;
+        Call audioCall = null;
         boolean initialized = false;
         boolean physicalMicMuted = false;
+        boolean previousMicMuted = false;
         AtomicBoolean routeFailed = new AtomicBoolean(false);
         try (LocalSocket ignored = socket) {
             String supplied = readLineUnbuffered(socket.getInputStream(), 256);
             int separator = supplied.indexOf(':');
             if (separator <= 0 || !validHmac("audio", supplied.substring(0, separator),
                     supplied.substring(separator + 1))) return;
-            if (!audioEnabled || GatewayInCallService.currentCall() == null) {
+            audioCall = GatewayInCallService.currentCall();
+            if (!audioEnabled || audioCall == null ||
+                    (BuildConfig.SYSTEM_EDITION && audioCall.getState() != Call.STATE_ACTIVE)) {
                 throw new IllegalStateException("CALL_AUDIO_NOT_ACTIVE");
             }
+            activeAudio = socket;
+            if (!audioEnabled) return;
             int inSize = Math.max(1280, AudioRecord.getMinBufferSize(16000,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
             // VOICE_CALL records both directions on Qualcomm and feeds the
@@ -307,36 +324,37 @@ public class GatewayService extends Service {
             if (record.getState() != AudioRecord.STATE_INITIALIZED) {
                 throw new IllegalStateException("TELEPHONY_AUDIO_INITIALIZATION_FAILED");
             }
-            // Qualcomm's device_mute parameter suppresses the physical
-            // handset microphone without muting Incall_Music. Voice/Telecom
-            // mute cannot be used here because it also mutes injected PCM.
-            // Send the parameter through AudioFlinger rather than writing the
-            // dynamic mixer array with tinymix: on this ROM that control only
-            // has a valid range after the voice session is fully established.
-            physicalMicMuted = setPhysicalMicMuted(true);
-            if (!physicalMicMuted) {
-                Log.w(TAG, "Physical microphone isolation unavailable; continuing root uplink");
+            if (BuildConfig.SYSTEM_EDITION) {
+                previousMicMuted = GatewayInCallService.isGatewayMuted();
+                uplinkActive = true;
+                GatewayInCallService.setGatewayMuted(true);
+                directUplink = openDirectUplink(manager);
+            } else {
+                // Qualcomm's legacy PCM mixer shares Telecom mute with injected audio.
+                physicalMicMuted = setPhysicalMicMuted(true);
+                if (!physicalMicMuted) {
+                    Log.w(TAG, "Physical microphone isolation unavailable; continuing root uplink");
+                }
+                uplink = openRootUplink();
+                uplinkActive = true;
             }
-
-            // Android's Java AudioTrack API maps TYPE_TELEPHONY to Qualcomm's
-            // afe-proxy-playback usecase on this ROM. It never requests
-            // AUDIO_OUTPUT_FLAG_INCALL_MUSIC, although getRoutedDevice()
-            // misleadingly reports Telephony Tx. The Magisk root bridge opens
-            // MultiMedia2 and the Incall_Music mixer directly; this is the
-            // hardware path verified to reach the VoLTE baseband.
-            uplink = openRootUplink();
-            rootUplinkActive = true;
             record.startRecording();
             initialized = true;
             audioDownlinkOK = true;
             audioUplinkOK = false;
             audioLastError = "";
-            final OutputStream activeUplink = uplink.getOutputStream();
             InputStream input = socket.getInputStream();
-            executor.execute(() -> copyUplink(input, activeUplink, socket, routeFailed));
+            if (directUplink != null) {
+                AudioTrack track = directUplink;
+                directWriter = executor.submit(() -> copyUplink(input, null, track, socket, routeFailed));
+            } else {
+                OutputStream activeUplink = uplink.getOutputStream();
+                executor.execute(() -> copyUplink(input, activeUplink, null, socket, routeFailed));
+            }
             OutputStream output = socket.getOutputStream();
             byte[] frame = new byte[640];
-            while (running && audioEnabled) {
+            while (running && audioEnabled && (!BuildConfig.SYSTEM_EDITION ||
+                    GatewayInCallService.currentCall() == audioCall)) {
                 int read = record.read(frame, 0, frame.length, AudioRecord.READ_BLOCKING);
                 if (read < 0) throw new IOException("AudioRecord error " + read);
                 if (read > 0) {
@@ -365,16 +383,52 @@ public class GatewayService extends Service {
                 try { record.stop(); } catch (Exception ignored) {}
                 record.release();
             }
+            if (activeAudio == socket) activeAudio = null;
             if (uplink != null) try { uplink.close(); } catch (IOException ignored) {}
-            rootUplinkActive = false;
-            if (physicalMicMuted) {
-                setPhysicalMicMuted(false);
-                physicalMicMuted = false;
+            if (directUplink != null) {
+                try { directUplink.pause(); } catch (IllegalStateException ignored) {}
+                if (directWriter != null) {
+                    try { directWriter.get(2, TimeUnit.SECONDS); } catch (Exception ignored) {}
+                }
+                directUplink.release();
             }
-            // If media disconnects while the call remains alive, restore the
-            // explicit user mute state rather than leaving the handset muted.
-            GatewayInCallService.setGatewayMuted(injectedMuted);
+            boolean restoreDirectMute = BuildConfig.SYSTEM_EDITION && uplinkActive
+                    && GatewayInCallService.currentCall() == audioCall;
+            uplinkActive = false;
+            if (physicalMicMuted) setPhysicalMicMuted(false);
+            if (restoreDirectMute) GatewayInCallService.setGatewayMuted(previousMicMuted);
+            if (!BuildConfig.SYSTEM_EDITION) GatewayInCallService.setGatewayMuted(injectedMuted);
         }
+    }
+
+    private AudioTrack openDirectUplink(AudioManager manager) throws IOException {
+        AudioDeviceInfo tx = findDevice(manager, AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_TELEPHONY);
+        if (tx == null) throw new IOException("TELEPHONY_TX_UNAVAILABLE");
+        int minBuffer = AudioTrack.getMinBufferSize(16000, AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT);
+        if (minBuffer <= 0) throw new IOException("TELEPHONY_TX_BUFFER_INVALID");
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(Math.max(minBuffer, 6400))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build();
+        try {
+            if (track.getState() != AudioTrack.STATE_INITIALIZED || !track.setPreferredDevice(tx)) {
+                throw new IOException("TELEPHONY_TX_ROUTE_REJECTED");
+            }
+            track.play();
+            return track;
+        } catch (RuntimeException | IOException error) {
+            track.release();
+            throw error;
+        }
+    }
+
+    private static void closeAudioSocket(LocalSocket socket) {
+        if (socket != null) try { socket.close(); } catch (IOException ignored) {}
     }
 
     private boolean setPhysicalMicMuted(boolean muted) {
@@ -457,7 +511,7 @@ public class GatewayService extends Service {
         out[offset + 3] = (byte) (value >>> 24);
     }
 
-    private void copyUplink(InputStream input, OutputStream uplink,
+    private void copyUplink(InputStream input, OutputStream uplink, AudioTrack track,
                             LocalSocket socket, AtomicBoolean routeFailed) {
         byte[] mono = new byte[640];
         byte[] stereo = new byte[1280];
@@ -470,25 +524,47 @@ public class GatewayService extends Service {
                     if (n < 0) return;
                     offset += n;
                 }
-                prepareUplinkFrame(mono, stereo, injectedMuted);
-                uplink.write(stereo);
-                uplink.flush();
+                if (track != null) {
+                    if (injectedMuted) Arrays.fill(mono, (byte) 0);
+                    writePcmFrame(mono, (data, start, count) ->
+                            track.write(data, start, count, AudioTrack.WRITE_BLOCKING));
+                } else {
+                    prepareUplinkFrame(mono, stereo, injectedMuted);
+                    uplink.write(stereo);
+                    uplink.flush();
+                }
                 if (!routeQualified) {
                     routeQualified = true;
                     audioUplinkOK = true;
                     audioLastError = "";
                     emitEvent("audio.ready", "", "", "", "", "");
-                    Log.i(TAG, "Uplink writing through root MultiMedia2 Incall_Music bridge");
+                    Log.i(TAG, track != null ? "Uplink writing to direct Telephony Tx"
+                            : "Uplink writing through root MultiMedia2 Incall_Music bridge");
                 }
                 audioUplinkFrames++;
                 audioUplinkBytes += mono.length;
             }
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
+            if (!running || !audioEnabled) return;
             routeFailed.set(true);
             audioUplinkOK = false;
             audioLastError = e.getMessage() == null ? "TELEPHONY_TX_ROUTE_FAILED" : e.getMessage();
             emitEvent("audio.failed", "", "", "", "", audioLastError);
-            try { socket.close(); } catch (IOException ignored) {}
+        } finally {
+            if (track != null || routeFailed.get()) closeAudioSocket(socket);
+        }
+    }
+
+    interface PcmWriter {
+        int write(byte[] data, int start, int count);
+    }
+
+    static void writePcmFrame(byte[] data, PcmWriter writer) throws IOException {
+        int offset = 0;
+        while (offset < data.length) {
+            int count = writer.write(data, offset, data.length - offset);
+            if (count <= 0 || count > data.length - offset) throw new IOException("TELEPHONY_TX_WRITE:" + count);
+            offset += count;
         }
     }
 
@@ -755,7 +831,9 @@ public class GatewayService extends Service {
         // The permission is the pre-call qualification; handleAudio performs
         // the real initialization check and fails health closed.
         audioDownlinkOK = privileged;
-        audioUplinkOK = privileged;
+        audioUplinkOK = privileged && (!BuildConfig.SYSTEM_EDITION ||
+                (checkSelfPermission("android.permission.MODIFY_PHONE_STATE") == PackageManager.PERMISSION_GRANTED &&
+                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED));
     }
 
     private boolean validHmac(String scope, String nonce, String supplied) {
@@ -819,8 +897,15 @@ public class GatewayService extends Service {
         return call;
     }
 
+    private SharedPreferences gatewayPreferences() {
+        if (BuildConfig.SYSTEM_EDITION) {
+            return createDeviceProtectedStorageContext().getSharedPreferences("onsim_gateway", MODE_PRIVATE);
+        }
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
     private String token() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getString(TOKEN_KEY, "");
+        return gatewayPreferences().getString(TOKEN_KEY, "");
     }
 
     private static String readLineUnbuffered(InputStream input, int max) throws IOException {

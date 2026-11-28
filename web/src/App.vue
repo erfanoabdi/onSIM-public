@@ -13,14 +13,14 @@ import { initPWA, installPWA, pwa } from './pwa'
 const route=useRoute(),router=useRouter()
 const publicPage=computed(()=>Boolean(route.meta.public))
 const nav=[
-  {to:'/',label:'概览',icon:LayoutDashboard},
-  {to:'/dial',label:'拨号',icon:Phone},
-  {to:'/calls',label:'记录',icon:History},
-  {to:'/messages',label:'短信',icon:MessageSquare},
-  {to:'/voicemail',label:'语音信箱',icon:Voicemail},
-  {to:'/info',label:'信息',icon:Info},
-  {to:'/filters',label:'防骚扰',icon:ShieldCheck},
-  {to:'/settings',label:'设置',icon:Settings},
+  {to:'/',label:'Overview',icon:LayoutDashboard},
+  {to:'/dial',label:'Dial',icon:Phone},
+  {to:'/calls',label:'Calls',icon:History},
+  {to:'/messages',label:'Messages',icon:MessageSquare},
+  {to:'/voicemail',label:'Voicemail',icon:Voicemail},
+  {to:'/info',label:'Info',icon:Info},
+  {to:'/filters',label:'Call screening',icon:ShieldCheck},
+  {to:'/settings',label:'Settings',icon:Settings},
 ]
 const mobileNav=[
   nav[0],
@@ -59,8 +59,8 @@ watch(()=>state.snapshot?.messages,messages=>{
   playMessageNotification()
   const newest=fresh[0]
   if('Notification' in window&&Notification.permission==='granted'){
-    const notification=new Notification('onSIM 新短信',{
-      body:`${newest.number}：${newest.body||'收到一条新短信'}`,
+    const notification=new Notification('onSIM · New text message',{
+      body:`${newest.number}: ${newest.body||'You received a text message'}`,
       tag:`message-${newest.id}`,
     })
     notification.onclick=()=>{window.focus();void router.push({path:'/messages',query:{number:newest.number}});notification.close()}
@@ -76,16 +76,16 @@ watch(()=>state.snapshot?.messages,messages=>{
       <div class="device-pill" :class="{offline:state.snapshot?.device.mode!=='online'}">
         <WifiOff v-if="state.snapshot?.device.mode!=='online'" :size="16"/>
         <SignalBars v-else :value="state.snapshot?.device.signal" :registered="state.snapshot?.device.registered" compact/>
-        <div><b>{{state.snapshot?.device.mode==='online'?'电话服务在线':'设备离线'}}</b><small>{{state.snapshot?.device.operator || '正在读取运营商'}}</small></div>
+        <div><b>{{state.snapshot?.device.mode==='online'?'Phone service online':'Device offline'}}</b><small>{{state.snapshot?.device.operator || 'Looking up carrier…'}}</small></div>
       </div>
       <nav><RouterLink v-for="item in nav" :key="item.to" :to="item.to"><component :is="item.icon" :size="19"/><span>{{item.label}}</span><i v-if="item.to==='/messages'&&state.snapshot?.conversations.some(c=>c.unread)">{{state.snapshot?.conversations.reduce((n,c)=>n+c.unread,0)}}</i></RouterLink></nav>
-      <button class="logout" @click="logout"><LogOut :size="18"/>退出登录</button>
+      <button class="logout" @click="logout"><LogOut :size="18"/>Sign out</button>
     </aside>
     <main class="content">
-      <header class="mobile-head"><div class="brand"><span class="brand-mark"><Radio :size="18"/></span>onSIM</div><div class="mobile-head-actions"><button v-if="pwa.installable&&!pwa.installed" title="安装 onSIM" aria-label="安装 onSIM" @click="installPWA"><Download/></button><SignalBars :value="state.snapshot?.device.signal" :registered="Boolean(state.snapshot?.device.registered)"/></div></header>
+      <header class="mobile-head"><div class="brand"><span class="brand-mark"><Radio :size="18"/></span>onSIM</div><div class="mobile-head-actions"><button v-if="pwa.installable&&!pwa.installed" title="Install onSIM" aria-label="Install onSIM" @click="installPWA"><Download/></button><SignalBars :value="state.snapshot?.device.signal" :registered="Boolean(state.snapshot?.device.registered)"/></div></header>
       <button v-if="callAudioState.microphone!=='granted'||callAudioState.playback!=='ready'" class="audio-permission-banner" @click="enableCallAudio">
         <Phone :size="18"/>
-        <span><b>启用通话音频与消息铃声</b><small>{{callAudioState.error||'点击允许麦克风、来电铃声和短信提示音'}}</small></span>
+        <span><b>Enable call audio and alerts</b><small>{{callAudioState.error||'Allow microphone access and sounds for calls and messages'}}</small></span>
       </button>
       <RouterView/>
     </main>

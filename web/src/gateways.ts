@@ -37,13 +37,13 @@ export async function refreshGatewayRoutes(){
         for(const subscription of subscriptions)routes.push({
           key:`${gateway.id}:${subscription.id}`,gatewayId:gateway.id,subscriptionId:subscription.id,
           label:subscription.phoneNumber||subscription.displayName||`SIM ${subscription.simSlot+1}`,
-          detail:`${gateway.model||gateway.id} · 卡槽 ${subscription.simSlot+1} · ${subscription.carrierName||'未知运营商'}`,
+          detail:`${gateway.model||gateway.id} · slot ${subscription.simSlot+1} · ${subscription.carrierName||'Unknown carrier'}`,
           connected:gateway.connected&&subscription.ready,
         })
       }else routes.push({
         key:`${gateway.id||'default'}:${gateway.subscriptionId||0}`,gatewayId:gateway.id||'',
-        subscriptionId:gateway.subscriptionId||0,label:info.sim.phoneNumber||gateway.model||'默认号码',
-        detail:`${gateway.model||gateway.type} · ${info.network.operator||'默认 SIM'}`,connected:gateway.connected,
+        subscriptionId:gateway.subscriptionId||0,label:info.sim.phoneNumber||gateway.model||'Default number',
+        detail:`${gateway.model||gateway.type} · ${info.network.operator||'Default SIM'}`,connected:gateway.connected,
       })
     }
     gatewayState.routes=routes

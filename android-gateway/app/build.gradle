@@ -2,6 +2,8 @@ plugins {
     id "com.android.application"
 }
 
+def systemEdition = providers.gradleProperty("onsim.systemEdition").map { it.toBoolean() }.orElse(false).get()
+
 android {
     namespace "io.onsim.gateway"
     compileSdk 35
@@ -12,7 +14,12 @@ android {
         // Android 10's IMS registration API is hidden behind the P greylist.
         // This fixed-device, privileged system app targets 28 so the stock
         // HydrogenOS framework permits that read-only telephony query.
-        targetSdk 28
+        targetSdk systemEdition ? 35 : 28
+        buildConfigField "boolean", "SYSTEM_EDITION", systemEdition.toString()
+        manifestPlaceholders = [
+            foregroundType: systemEdition ? "specialUse" : "microphone",
+            gatewayCallUi: (!systemEdition).toString(),
+        ]
         versionCode 13
         versionName "1.5.0"
     }

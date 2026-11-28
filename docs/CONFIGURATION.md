@@ -24,6 +24,8 @@ Do not create a real `.env` inside the repository.
 | `ONSIM_CONTROL_PORT` | `/dev/onsim-control` | SIM7600 recovery/control port |
 | `ONSIM_AUDIO_PORT` | `/dev/onsim-audio` | SIM7600 PCM port |
 | `ONSIM_PUBLIC_URL` | `https://onsim.local` | Base URL placed in Telegram call buttons |
+| `ONSIM_TURN_URL` | empty | TURN URI for browser call audio, e.g. `turn:relay.example.com:3478?transport=tcp` |
+| `ONSIM_TURN_SECRET_FILE` | empty | Private file containing the TURN server's shared secret for short-lived credentials. Required with `ONSIM_TURN_URL` |
 | `ONSIM_SESSION_HOURS` | `12` | Administrator session lifetime |
 | `ONSIM_SIP_LISTEN` | `127.0.0.1:5062` | onSIM local PJSIP listener |
 | `ONSIM_SIP_ASTERISK` | `127.0.0.1:5060` | Asterisk endpoint |

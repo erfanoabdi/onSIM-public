@@ -21,7 +21,7 @@ async function unlockPlayback(){
     const ctx=audioContext()
     await ctx.resume()
     callAudioState.playback=ctx.state==='running'?'ready':'locked'
-    if(ctx.state==='running'&&callAudioState.error==='请点击页面以启用提醒声音')callAudioState.error=''
+    if(ctx.state==='running'&&callAudioState.error==='Click the page to enable alert sounds')callAudioState.error=''
     return ctx.state==='running'
   }catch(e:any){
     callAudioState.playback='failed'
@@ -56,18 +56,18 @@ export async function requestCallAudioAccess(force=false){
     try{
       const permission=await navigator.permissions?.query({name:'microphone' as PermissionName})
       if(permission?.state!=='granted'){
-        callAudioState.error='麦克风未自动请求；通话时点击权限提示，或在 Safari 网站设置中设为“允许”'
+        callAudioState.error='Allow microphone access when prompted during a call, or choose Allow in Safari website settings.'
         return
       }
     }catch{
-      callAudioState.error='已记住权限引导；需要时请点击页面上的音频权限按钮'
+      callAudioState.error='Use the audio permissions button when you need to enable your microphone.'
       return
     }
   }
   requested=true
   if(!navigator.mediaDevices?.getUserMedia){
     callAudioState.microphone='unavailable'
-    callAudioState.error='浏览器不支持麦克风，或当前页面不是安全连接'
+    callAudioState.error='Microphone access requires a supported browser and a secure connection.'
     return
   }
   callAudioState.microphone='requesting'
@@ -79,10 +79,10 @@ export async function requestCallAudioAccess(force=false){
     stream.getTracks().forEach(track=>track.stop())
     callAudioState.microphone='granted'
     callAudioState.error=''
-    if(!await unlockPlayback())callAudioState.error='请点击页面以启用提醒声音'
+    if(!await unlockPlayback())callAudioState.error='Click the page to enable alert sounds'
   }catch(e:any){
     callAudioState.microphone='denied'
-    callAudioState.error=e?.name==='NotAllowedError'?'麦克风权限被拒绝，请在浏览器地址栏中允许':'无法初始化麦克风'
+    callAudioState.error=e?.name==='NotAllowedError'?'Microphone access was denied. Allow it in your browser site settings.':'Could not initialize the microphone'
   }
 }
 

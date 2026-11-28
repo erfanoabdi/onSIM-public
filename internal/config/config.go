@@ -33,6 +33,8 @@ type Config struct {
 	AndroidControl         string
 	AndroidAudio           string
 	AndroidGateways        []AndroidGateway
+	TURNURL                string
+	TURNSecretFile         string
 	PublicURL              string
 	SessionTTL             time.Duration
 	SIPListen              string
@@ -77,6 +79,8 @@ func Load() Config {
 		AndroidToken:           env("ONSIM_ANDROID_TOKEN", filepath.Join(data, "android.token")),
 		AndroidControl:         env("ONSIM_ANDROID_CONTROL_ADDR", "127.0.0.1:47100"),
 		AndroidAudio:           env("ONSIM_ANDROID_AUDIO_ADDR", "127.0.0.1:47101"),
+		TURNURL:                os.Getenv("ONSIM_TURN_URL"),
+		TURNSecretFile:         os.Getenv("ONSIM_TURN_SECRET_FILE"),
 		PublicURL:              env("ONSIM_PUBLIC_URL", "https://onsim.local"),
 		SessionTTL:             time.Duration(hours) * time.Hour,
 		SIPListen:              env("ONSIM_SIP_LISTEN", "127.0.0.1:5062"),

@@ -160,7 +160,7 @@ func TestCustomGreetingIsNormalizedAndReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	defaultPCM, defaultDuration, err := parseWAV(defaultAudio)
-	if err != nil || len(defaultPCM) == 0 || defaultDuration < 10*time.Second {
+	if err != nil || len(defaultPCM) == 0 || defaultDuration < time.Second {
 		t.Fatalf("invalid embedded default greeting: samples=%d duration=%v err=%v", len(defaultPCM), defaultDuration, err)
 	}
 }

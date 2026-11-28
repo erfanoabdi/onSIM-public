@@ -64,7 +64,7 @@ func (b *Bot) IncomingSMS(msg *domain.Message) {
 	if !s.TelegramEnabled || s.TelegramToken == "" || s.TelegramChatID == 0 {
 		return
 	}
-	text := fmt.Sprintf("📩 新短信\n来自：%s\n\n%s", msg.Number, msg.Body)
+	text := fmt.Sprintf("📩 New text message\nFrom: %s\n\n%s", msg.Number, msg.Body)
 	kb := inline([][]button{{{Text: "Reply", Data: "sms_reply:" + msg.ID}, {Text: "Delete", Data: "sms_delete:" + msg.ID}, {Text: "Block", Data: "sms_block:" + msg.ID}}})
 	_, _ = b.send(context.Background(), s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": kb})
 }
@@ -111,37 +111,37 @@ func (b *Bot) upsertCallNotification(call *domain.Call) {
 			return
 		}
 	}
-	status := "来电振铃"
+	status := "Incoming call"
 	if call.Held {
-		status = "已接通并挂起"
+		status = "Answered and on hold"
 	}
 	if call.MediaOwner == "voicemail" {
-		status = "已转入语音信箱"
+		status = "Sent to voicemail"
 	}
 	if call.State == domain.CallActive && !call.Held && call.MediaOwner != "voicemail" {
-		status = "已接听"
+		status = "Answered"
 	}
 	if call.State == domain.CallEnded {
-		status = "通话已结束"
+		status = "Call ended"
 	}
 	elapsed := time.Since(call.StartedAt).Round(time.Second)
-	text := fmt.Sprintf("📞 %s\n%s\n持续 %s", status, call.Number, elapsed)
+	text := fmt.Sprintf("📞 %s\n%s\nDuration: %s", status, call.Number, elapsed)
 	var rows [][]button
 	if call.State != domain.CallEnded && call.State != domain.CallFailed && call.MediaOwner != "voicemail" {
-		holdLabel := "挂起"
+		holdLabel := "Hold"
 		if call.Held {
-			holdLabel = "恢复"
+			holdLabel = "Resume"
 		}
 		callActions := []button{
-			{Text: "打开通话页", URL: b.publicURL + "/t/call/" + token},
+			{Text: "Open call page", URL: b.publicURL + "/t/call/" + token},
 			{Text: holdLabel, Data: "call_hold:" + call.ID},
 		}
 		if s.VoicemailEnabled {
-			callActions = append(callActions, button{Text: "转留言", Data: "call_voicemail:" + call.ID})
+			callActions = append(callActions, button{Text: "Send to voicemail", Data: "call_voicemail:" + call.ID})
 		}
 		rows = [][]button{
 			callActions,
-			{{Text: "拒接/挂断", Data: "call_reject:" + call.ID}, {Text: "拉黑", Data: "call_block:" + call.ID}, {Text: "短信回复", Data: "call_reply:" + call.ID}},
+			{{Text: "Decline or hang up", Data: "call_reject:" + call.ID}, {Text: "Block", Data: "call_block:" + call.ID}, {Text: "Reply by SMS", Data: "call_reply:" + call.ID}},
 		}
 	}
 	payload := map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": inline(rows)}
@@ -234,38 +234,38 @@ func (b *Bot) handleUpdate(ctx context.Context, s domain.Settings, u update) {
 		if len(parts) >= 2 {
 			b.createConfirmation(ctx, s, "call", parts[1], "")
 		} else {
-			b.ask(ctx, s, "请输入要拨打的电话号码：", replyPrompt{Kind: "call", Step: "number"})
+			b.ask(ctx, s, "Enter the number to call:", replyPrompt{Kind: "call", Step: "number"})
 		}
 	case "/text":
 		if len(parts) >= 3 {
 			b.createConfirmation(ctx, s, "text", parts[1], strings.Join(parts[2:], " "))
 		} else if len(parts) == 2 {
-			b.ask(ctx, s, "请输入短信内容：", replyPrompt{Kind: "text", Step: "body", Number: parts[1]})
+			b.ask(ctx, s, "Enter your message:", replyPrompt{Kind: "text", Step: "body", Number: parts[1]})
 		} else {
-			b.ask(ctx, s, "请输入收信号码：", replyPrompt{Kind: "text", Step: "number"})
+			b.ask(ctx, s, "Enter the recipient number:", replyPrompt{Kind: "text", Step: "number"})
 		}
 	case "/block":
 		if len(parts) == 2 {
 			b.createConfirmation(ctx, s, "block", parts[1], "")
 		} else {
-			b.ask(ctx, s, "请输入要拉黑的号码：", replyPrompt{Kind: "block", Step: "number"})
+			b.ask(ctx, s, "Enter the number to block:", replyPrompt{Kind: "block", Step: "number"})
 		}
 	case "/status":
 		b.sendStatus(ctx, s)
 	default:
 		switch strings.TrimSpace(u.Message.Text) {
-		case "📞 打电话":
-			b.ask(ctx, s, "请输入要拨打的电话号码：", replyPrompt{Kind: "call", Step: "number"})
-		case "✉️ 发短信":
-			b.ask(ctx, s, "请输入收信号码：", replyPrompt{Kind: "text", Step: "number"})
-		case "📶 设备状态":
+		case "📞 Call", "📞 打电话":
+			b.ask(ctx, s, "Enter the number to call:", replyPrompt{Kind: "call", Step: "number"})
+		case "✉️ Send SMS", "✉️ 发短信":
+			b.ask(ctx, s, "Enter the recipient number:", replyPrompt{Kind: "text", Step: "number"})
+		case "📶 Device status", "📶 设备状态":
 			b.sendStatus(ctx, s)
-		case "🚫 拉黑号码":
-			b.ask(ctx, s, "请输入要拉黑的号码：", replyPrompt{Kind: "block", Step: "number"})
-		case "❓ 帮助":
+		case "🚫 Block number", "🚫 拉黑号码":
+			b.ask(ctx, s, "Enter the number to block:", replyPrompt{Kind: "block", Step: "number"})
+		case "❓ Help", "❓ 帮助":
 			b.sendHelp(ctx, s)
 		default:
-			b.note(ctx, s, "无法识别该命令。发送 /help 查看完整用法。")
+			b.note(ctx, s, "Unknown command. Send /help for available commands.")
 		}
 	}
 }
@@ -275,17 +275,17 @@ func (b *Bot) handleReply(ctx context.Context, s domain.Settings, p replyPrompt,
 	case "number":
 		number, err := filter.Normalize(text, s.Country)
 		if err != nil {
-			b.note(ctx, s, "号码格式无效，请重新操作。")
+			b.note(ctx, s, "Invalid number. Try again.")
 			return
 		}
 		if p.Kind == "text" {
-			b.ask(ctx, s, "请输入要发送给 "+number+" 的短信内容：", replyPrompt{Kind: "text", Step: "body", Number: number})
+			b.ask(ctx, s, "Enter the message for "+number+":", replyPrompt{Kind: "text", Step: "body", Number: number})
 			return
 		}
 		b.createConfirmation(ctx, s, p.Kind, number, "")
 	case "body":
 		if text == "" {
-			b.note(ctx, s, "短信内容不能为空。")
+			b.note(ctx, s, "Enter a message.")
 			return
 		}
 		b.createConfirmation(ctx, s, "text", p.Number, text)
@@ -295,7 +295,7 @@ func (b *Bot) handleReply(ctx context.Context, s domain.Settings, p replyPrompt,
 func (b *Bot) createConfirmation(ctx context.Context, s domain.Settings, kind, raw, body string) {
 	number, err := filter.Normalize(raw, s.Country)
 	if err != nil {
-		b.note(ctx, s, "号码格式无效")
+		b.note(ctx, s, "Invalid number")
 		return
 	}
 	id := domain.NewID("confirm")
@@ -313,22 +313,22 @@ func (b *Bot) createConfirmation(ctx context.Context, s domain.Settings, kind, r
 		for i, route := range routes {
 			rows = append(rows, []button{{Text: route.Label, Data: fmt.Sprintf("route:%s:%d", id, i)}})
 		}
-		_, _ = b.send(ctx, s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": "请选择本次使用的号码：", "reply_markup": inline(rows)})
+		_, _ = b.send(ctx, s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": "Choose which SIM to use:", "reply_markup": inline(rows)})
 		return
 	}
 	b.sendConfirmation(ctx, s, id, pending)
 }
 
 func (b *Bot) sendConfirmation(ctx context.Context, s domain.Settings, id string, p pendingAction) {
-	labels := map[string]string{"call": "拨打", "text": "发送短信到", "block": "拉黑"}
-	text := fmt.Sprintf("请确认%s：%s", labels[p.Kind], p.Number)
+	labels := map[string]string{"call": "Call", "text": "Send SMS to", "block": "Block"}
+	text := fmt.Sprintf("Confirm: %s %s", labels[p.Kind], p.Number)
 	if p.Body != "" {
 		text += "\n\n" + p.Body
 	}
 	if p.RouteLabel != "" {
-		text += "\n\n使用号码：" + p.RouteLabel
+		text += "\n\nUsing: " + p.RouteLabel
 	}
-	kb := inline([][]button{{{Text: "确认", Data: "confirm:" + id}, {Text: "取消", Data: "cancel:" + id}}})
+	kb := inline([][]button{{{Text: "Confirm", Data: "confirm:" + id}, {Text: "Cancel", Data: "cancel:" + id}}})
 	_, _ = b.send(ctx, s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": kb})
 }
 
@@ -336,7 +336,7 @@ func (b *Bot) handleCallback(ctx context.Context, s domain.Settings, c *callback
 	if strings.HasPrefix(c.Data, "route:") {
 		routeParts := strings.Split(c.Data, ":")
 		if len(routeParts) != 3 {
-			b.note(ctx, s, "路由选择无效")
+			b.note(ctx, s, "Invalid SIM selection")
 			return
 		}
 		index, err := strconv.Atoi(routeParts[2])
@@ -350,7 +350,7 @@ func (b *Bot) handleCallback(ctx context.Context, s domain.Settings, c *callback
 		}
 		b.mu.Unlock()
 		if err != nil || index < 0 || index >= len(routes) || !ok {
-			b.note(ctx, s, "路由选择已失效，请重新操作。")
+			b.note(ctx, s, "Your SIM selection expired. Try again.")
 			return
 		}
 		b.sendConfirmation(ctx, s, routeParts[1], p)
@@ -368,7 +368,7 @@ func (b *Bot) handleCallback(ctx context.Context, s domain.Settings, c *callback
 		delete(b.pending, id)
 		b.mu.Unlock()
 		if !ok || time.Now().After(p.Expires) {
-			b.note(ctx, s, "确认已过期")
+			b.note(ctx, s, "Confirmation expired")
 			return
 		}
 		var err error
@@ -385,18 +385,18 @@ func (b *Bot) handleCallback(ctx context.Context, s domain.Settings, c *callback
 			_, err = b.addBlock(p.Number, "both")
 		}
 		if err != nil {
-			b.note(ctx, s, "操作失败："+err.Error())
+			b.note(ctx, s, "Action failed: "+err.Error())
 		} else if p.Kind != "call" {
-			b.note(ctx, s, "操作已执行")
+			b.note(ctx, s, "Done")
 		}
 	case "cancel":
 		b.mu.Lock()
 		delete(b.pending, id)
 		b.mu.Unlock()
-		b.note(ctx, s, "已取消")
+		b.note(ctx, s, "Canceled")
 	case "call_reject":
 		if _, err := b.app.Hangup(ctx, id, "rejected"); err != nil {
-			b.note(ctx, s, "挂断失败："+err.Error())
+			b.note(ctx, s, "Could not hang up: "+err.Error())
 		}
 	case "call_hold":
 		var err error
@@ -406,11 +406,11 @@ func (b *Bot) handleCallback(ctx context.Context, s domain.Settings, c *callback
 			_, err = b.app.Hold(ctx, id)
 		}
 		if err != nil {
-			b.note(ctx, s, "挂起/恢复失败："+err.Error())
+			b.note(ctx, s, "Could not hold or resume: "+err.Error())
 		}
 	case "call_voicemail":
 		if _, err := b.app.TransferToVoicemail(ctx, id); err != nil {
-			b.note(ctx, s, "转入语音信箱失败："+err.Error())
+			b.note(ctx, s, "Could not send to voicemail: "+err.Error())
 		}
 	case "call_block":
 		if call := b.state.Call(id); call != nil {
@@ -442,19 +442,19 @@ func (b *Bot) sendOutgoingCallLink(ctx context.Context, s domain.Settings, call 
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("📞 正在拨打 %s\n\n点击下方按钮打开通话页面。", call.Number)
+	text := fmt.Sprintf("📞 Calling %s\n\nTap below to open the call page.", call.Number)
 	_, err = b.send(ctx, s, "sendMessage", map[string]any{
 		"chat_id": s.TelegramChatID,
 		"text":    text,
 		"reply_markup": inline([][]button{{
-			{Text: "打开通话页", URL: b.publicURL + "/t/call/" + token},
+			{Text: "Open call page", URL: b.publicURL + "/t/call/" + token},
 		}}),
 	})
 	return err
 }
 
 func (b *Bot) forceReply(ctx context.Context, s domain.Settings, number string) {
-	b.ask(ctx, s, "请输入要发送给 "+number+" 的短信：", replyPrompt{Kind: "text", Step: "body", Number: number})
+	b.ask(ctx, s, "Enter the message for "+number+":", replyPrompt{Kind: "text", Step: "body", Number: number})
 }
 
 func (b *Bot) ask(ctx context.Context, s domain.Settings, text string, prompt replyPrompt) {
@@ -481,7 +481,7 @@ func (b *Bot) availableRoutes() []routeChoice {
 		if len(gateway.Subscriptions) == 0 {
 			label := gateway.Model
 			if label == "" {
-				label = "默认号码"
+				label = "Default number"
 			}
 			out = append(out, routeChoice{Label: label, Route: modem.Route{GatewayID: gateway.ID, SubscriptionID: gateway.SubscriptionID}})
 			continue
@@ -490,7 +490,7 @@ func (b *Bot) availableRoutes() []routeChoice {
 			if !sub.Ready {
 				continue
 			}
-			label := "卡 " + strconv.Itoa(sub.SIMSlot+1)
+			label := "SIM " + strconv.Itoa(sub.SIMSlot+1)
 			if sub.PhoneNumber != "" {
 				label = sub.PhoneNumber
 			}
@@ -505,8 +505,8 @@ func (b *Bot) availableRoutes() []routeChoice {
 
 func replyKeyboard() map[string]any {
 	return map[string]any{"keyboard": [][]map[string]string{
-		{{"text": "📞 打电话"}, {"text": "✉️ 发短信"}},
-		{{"text": "📶 设备状态"}, {"text": "🚫 拉黑号码"}, {"text": "❓ 帮助"}},
+		{{"text": "📞 Call"}, {"text": "✉️ Send SMS"}},
+		{{"text": "📶 Device status"}, {"text": "🚫 Block number"}, {"text": "❓ Help"}},
 	}, "resize_keyboard": true, "is_persistent": true}
 }
 func (b *Bot) sendWelcome(ctx context.Context, s domain.Settings) {
@@ -517,33 +517,33 @@ func (b *Bot) sendWelcome(ctx context.Context, s domain.Settings) {
 			connected++
 		}
 	}
-	voiceStatus := "不可用"
+	voiceStatus := "Unavailable"
 	if info.Network.VoiceRegistered || info.Gateway.IMSRegistered {
-		voiceStatus = "可用"
+		voiceStatus = "Available"
 	}
-	text := fmt.Sprintf("欢迎使用 onSIM 电话与短信助手。\n\n可用设备：%d/%d\n运营商：%s\n电话服务：%s\n\n你可以直接使用下方按钮拨打电话、发送短信、查看状态或管理黑名单。执行重要操作前会再次请你确认。", connected, len(info.Gateways), info.Network.Operator, voiceStatus)
+	text := fmt.Sprintf("Welcome to onSIM.\n\nConnected devices: %d/%d\nCarrier: %s\nPhone service: %s\n\nUse the buttons to call, text, check status, or block numbers. onSIM asks for confirmation before placing a call, sending a message, or blocking a number.", connected, len(info.Gateways), info.Network.Operator, voiceStatus)
 	_, _ = b.send(ctx, s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": replyKeyboard()})
 }
 func (b *Bot) sendHelp(ctx context.Context, s domain.Settings) {
-	text := "onSIM 命令帮助\n\n/call [号码] — 拨打电话；不带号码时会询问号码\n/text [号码] [内容] — 发送短信；信息不完整时会逐步询问\n/block [号码] — 拉黑电话和短信\n/status — 查看设备、电话卡、信号和通话状态\n/help — 显示本帮助\n\n拨号、发短信和拉黑前都需要确认，确认在 2 分钟后失效。有多个可用号码时，会先请你选择本次使用的号码。来电页面只可控制当前通话。"
+	text := "onSIM commands\n\n/call [number] — Make a call\n/text [number] [message] — Send an SMS\n/block [number] — Block calls and SMS\n/status — Check your device, SIM, signal, and call service\n/help — Show this list\n\nYou can omit the number or message and enter it when prompted. Confirm calls, messages, and blocking within two minutes. If multiple SIMs are available, choose which one to use. A call page controls one call."
 	_, _ = b.send(ctx, s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": replyKeyboard()})
 }
 func (b *Bot) sendStatus(ctx context.Context, s domain.Settings) {
 	info := b.app.SystemInfo()
-	deviceStatus, cardStatus, callStatus, audioStatus := "离线", "未就绪", "不可用", "不可用"
+	deviceStatus, cardStatus, callStatus, audioStatus := "Offline", "Not ready", "Unavailable", "Unavailable"
 	if info.Gateway.Connected {
-		deviceStatus = "在线"
+		deviceStatus = "Online"
 	}
 	if info.SIM.Ready {
-		cardStatus = "已就绪"
+		cardStatus = "Ready"
 	}
 	if info.Network.VoiceRegistered || info.Gateway.IMSRegistered {
-		callStatus = "可用"
+		callStatus = "Available"
 	}
 	if info.Gateway.AudioCapable {
-		audioStatus = "可用"
+		audioStatus = "Available"
 	}
-	text := fmt.Sprintf("📶 设备状态\n设备：%s\n电话卡：%s\n运营商：%s\n网络：%s\n信号：%d dBm\n电话服务：%s\n通话语音：%s", deviceStatus, cardStatus, info.Network.Operator, info.Network.AccessTechnology, info.Network.SignalDBm, callStatus, audioStatus)
+	text := fmt.Sprintf("📶 Device status\nDevice: %s\nSIM: %s\nCarrier: %s\nNetwork: %s\nSignal: %d dBm\nPhone service: %s\nCall audio: %s", deviceStatus, cardStatus, info.Network.Operator, info.Network.AccessTechnology, info.Network.SignalDBm, callStatus, audioStatus)
 	b.note(ctx, s, text)
 }
 func (b *Bot) ensureCommands(ctx context.Context, s domain.Settings) {
@@ -554,7 +554,7 @@ func (b *Bot) ensureCommands(ctx context.Context, s domain.Settings) {
 	}
 	b.configuredToken = s.TelegramToken
 	b.mu.Unlock()
-	commands := []map[string]string{{"command": "start", "description": "打开 onSIM 菜单"}, {"command": "call", "description": "拨打电话"}, {"command": "text", "description": "发送短信"}, {"command": "block", "description": "拉黑号码"}, {"command": "status", "description": "设备状态"}, {"command": "help", "description": "完整帮助"}}
+	commands := []map[string]string{{"command": "start", "description": "Open the onSIM menu"}, {"command": "call", "description": "Make a call"}, {"command": "text", "description": "Send an SMS"}, {"command": "block", "description": "Block number"}, {"command": "status", "description": "Device status"}, {"command": "help", "description": "Show help"}}
 	var result struct {
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
@@ -567,7 +567,7 @@ func (b *Bot) ensureCommands(ctx context.Context, s domain.Settings) {
 }
 
 func (b *Bot) addBlock(number, scope string) (*domain.FilterRule, error) {
-	r := &domain.FilterRule{ID: domain.NewID("rule"), Kind: "exact", Pattern: number, Label: "手动黑名单", Category: "manual", Action: "block", Scope: scope, Enabled: true, CreatedAt: time.Now().UTC()}
+	r := &domain.FilterRule{ID: domain.NewID("rule"), Kind: "exact", Pattern: number, Label: "Manually blocked", Category: "manual", Action: "block", Scope: scope, Enabled: true, CreatedAt: time.Now().UTC()}
 	_, err := b.state.UpsertRule(r)
 	return r, err
 }

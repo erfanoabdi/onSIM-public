@@ -40,6 +40,7 @@ type Manager struct {
 	recorder     *recorder
 	webSessions  map[string]*callAudioSession
 	mediaTimeout func(string)
+	turn         *turnRelay
 }
 
 type Offer struct {
@@ -72,7 +73,7 @@ func (m *Manager) Offer(ctx context.Context, callID string, offer Offer) (Offer,
 	if err != nil {
 		return Offer{}, err
 	}
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	pc, err := webrtc.NewPeerConnection(m.ICEConfiguration("host"))
 	if err != nil {
 		return Offer{}, err
 	}

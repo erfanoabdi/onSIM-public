@@ -14,7 +14,7 @@ The host runs only Podman user services, udev rules, and USB permissions.
 - Debian 12/13, Raspberry Pi OS, or another system with rootless Podman
 - `podman`, `crun`, `git`, `curl`, `openssl`, and `systemd --user`
 - A user allowed to run lingering services
-- For Android: USB debugging, a compatible rooted phone, and the Companion
+- For Android: USB debugging and either the [Daria system Companion](../firmware/README.md) or a compatible rooted OnePlus with the legacy Companion
 - For SIM7600: recognized serial/PCM interfaces and adequate USB power
 
 Do not run the application as root and do not use a privileged container.
@@ -39,8 +39,8 @@ adb devices -l
 export ONSIM_ANDROID_SERIAL=REPLACE_WITH_ADB_SERIAL
 ```
 
-Then follow [ANDROID_GATEWAY.md](ANDROID_GATEWAY.md) before expecting a healthy
-audio status.
+For Daria, follow the [system Companion setup](../firmware/README.md). For
+OnePlus, follow [ANDROID_GATEWAY.md](ANDROID_GATEWAY.md).
 
 SIM7600:
 

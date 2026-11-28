@@ -8,6 +8,6 @@ const level=computed(()=>{
   if(props.value<=21)return 3
   return 4
 })
-const description=computed(()=>['无信号','较弱','一般','良好','优秀'][level.value])
+const description=computed(()=>['No signal','Weak','Fair','Good','Excellent'][level.value])
 </script>
-<template><span class="signal-bars" :class="{compact}" role="img" :aria-label="`蜂窝信号：${description}`" :title="`蜂窝信号：${description}`"><i v-for="bar in 4" :key="bar" :class="{active:bar<=level}"/></span></template>
+<template><span class="signal-bars" :class="{compact}" role="img" :aria-label="`Cellular signal: ${description}`" :title="`Cellular signal: ${description}`"><i v-for="bar in 4" :key="bar" :class="{active:bar<=level}"/></span></template>

@@ -30,8 +30,16 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
   const status:CallMediaStatus={phase:'waiting_for_permission',micLevel:0,packetsSent:0,bytesSent:0}
   const update=(next:Partial<CallMediaStatus>)=>{Object.assign(status,next);onStatus?.({...status})}
   update({phase:'waiting_for_permission'})
+  const base=temp?'/api/v1/temp/call':'/api/v1/calls'
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})
-  const pc=new RTCPeerConnection()
+  let pc:RTCPeerConnection
+  try{
+    const rtcConfig=await api<RTCConfiguration>(`${base}/${callId}/media/ice`)
+    pc=new RTCPeerConnection(rtcConfig)
+  }catch(error){
+    stream.getTracks().forEach(track=>track.stop())
+    throw error
+  }
   const track=stream.getAudioTracks()[0]
   if(!track)throw new Error('MICROPHONE_TRACK_MISSING')
   track.onended=()=>update({phase:'failed',error:'MICROPHONE_DISCONNECTED'})
@@ -110,7 +118,6 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
       const timer=setTimeout(()=>reject(new Error('ICE_TIMEOUT')),10000)
       pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve()}}
     })
-    const base=temp?'/api/v1/temp/call':'/api/v1/calls'
     const answer=await post<{sdp:string;type:RTCSdpType;media?:BackendMediaStatus}>(`${base}/${callId}/media`,{sdp:pc.localDescription!.sdp,type:'offer'})
     await pc.setRemoteDescription(answer)
     const syncBackend=async()=>{

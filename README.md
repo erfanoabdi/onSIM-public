@@ -27,7 +27,7 @@ service.
 - Incoming/outgoing calls, DTMF, mute, hold, manual recording, and call history
 - Browser audio over WebRTC with a persistent cellular audio bridge
 - SMS conversations, Unicode/long-message support, delivery state, and bulk read
-- Configurable voicemail with a bilingual prompt, custom recording, playback, and deletion
+- Configurable voicemail with an English greeting, custom recording, playback, and deletion
 - Telegram call/SMS workflows, confirmations, temporary call pages, and inline controls
 - Optional Asterisk/PJSIP integration for SIP softphones
 - Dual-SIM and multi-phone route selection

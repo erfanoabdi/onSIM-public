@@ -84,6 +84,10 @@ func main() {
 	filterEngine := filter.New(state)
 	service := app.New(state, modemController, filterEngine, log)
 	mediaManager := media.New(state, modemController, cfg.Recordings, log)
+	if err = mediaManager.ConfigureTURN(cfg.TURNURL, cfg.TURNSecretFile); err != nil {
+		log.Error("configure WebRTC TURN", "error", err)
+		os.Exit(1)
+	}
 	service.SetCallMedia(mediaManager)
 	mediaManager.SetMediaTimeoutHandler(func(callID string) {
 		if _, err := service.Hangup(context.Background(), callID, "media_timeout"); err != nil {

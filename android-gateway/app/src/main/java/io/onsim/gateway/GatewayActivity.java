@@ -32,18 +32,18 @@ public class GatewayActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(18);
         number = new EditText(this);
-        number.setHint("电话号码");
+        number.setHint("Phone number");
         number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
-        Button dial = button("拨号", v -> placeCall());
-        Button answer = button("接听", v -> {
+        Button dial = button("Dial", v -> placeCall());
+        Button answer = button("Answer", v -> {
             if (GatewayInCallService.currentCall() != null) {
                 GatewayInCallService.currentCall().answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY);
             }
         });
-        Button hangup = button("挂断", v -> {
+        Button hangup = button("Hang up", v -> {
             if (GatewayInCallService.currentCall() != null) GatewayInCallService.currentCall().disconnect();
         });
-        Button setup = button("重新检查默认应用和权限", v -> provisionRoles());
+        Button setup = button("Check default apps and permissions", v -> provisionRoles());
         root.addView(status, match());
         root.addView(number, match());
         root.addView(dial, match());
@@ -56,11 +56,7 @@ public class GatewayActivity extends Activity {
         if (intent != null && intent.getData() != null && "tel".equals(intent.getData().getScheme())) {
             number.setText(intent.getData().getSchemeSpecificPart());
         }
-        Intent gateway = new Intent(this, GatewayService.class);
-        if (getIntent() != null && getIntent().hasExtra("token")) {
-            gateway.putExtra("token", getIntent().getStringExtra("token"));
-        }
-        startForegroundService(gateway);
+        startForegroundService(new Intent(this, GatewayService.class));
         provisionRoles();
     }
 
@@ -70,8 +66,8 @@ public class GatewayActivity extends Activity {
         String dialer = tm == null ? "" : tm.getDefaultDialerPackage();
         RoleManager rm = getSystemService(RoleManager.class);
         boolean sms = rm != null && rm.isRoleHeld(RoleManager.ROLE_SMS);
-        status.setText("onSIM Gateway\n默认电话：" + getPackageName().equals(dialer) +
-                "\n默认短信：" + sms + "\nUSB/ADB 服务：" + (GatewayService.instance() != null ? "运行中" : "启动中"));
+        status.setText("onSIM Gateway\nDefault dialer: " + getPackageName().equals(dialer) +
+                "\nDefault SMS app: " + sms + "\nUSB/ADB service: " + (GatewayService.instance() != null ? "Running" : "Starting"));
     }
 
     private void provisionRoles() {
@@ -87,7 +83,8 @@ public class GatewayActivity extends Activity {
         if (!permissions.isEmpty()) requestPermissions(permissions.toArray(new String[0]), 20);
 
         RoleManager roles = getSystemService(RoleManager.class);
-        if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_DIALER) && !roles.isRoleHeld(RoleManager.ROLE_DIALER)) {
+        if (!BuildConfig.SYSTEM_EDITION && roles != null && roles.isRoleAvailable(RoleManager.ROLE_DIALER)
+                && !roles.isRoleHeld(RoleManager.ROLE_DIALER)) {
             startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_DIALER), 21);
             return;
         }
