@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -72,6 +73,31 @@ func main() {
 				Serial: gateway.Serial, SubscriptionID: subscriptionID, TokenPath: cfg.AndroidToken,
 				ControlAddr: controlAddr, AudioAddr: audioAddr,
 			}})
+		}
+		if cfg.AndroidTLSListen != "" {
+			if len(gateways) > 1 {
+				log.Error("the TLS listener serves one Android gateway")
+				os.Exit(1)
+			}
+			if len(gateways) == 0 {
+				gateways = append(gateways, modem.AndroidGateway{ID: "android", Config: modem.AndroidConfig{
+					TokenPath: cfg.AndroidToken, SubscriptionID: cfg.AndroidSubID,
+				}})
+			}
+			cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+			if err != nil {
+				log.Error("load Android gateway TLS certificate", "error", err)
+				os.Exit(1)
+			}
+			listener, err := tls.Listen("tcp", cfg.AndroidTLSListen, &tls.Config{
+				Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12,
+			})
+			if err != nil {
+				log.Error("listen for Android gateway", "error", err)
+				os.Exit(1)
+			}
+			gateways[0].Config.NetworkListener = listener
+			log.Info("Android outbound TLS gateway listening", "address", listener.Addr())
 		}
 		if len(gateways) == 0 {
 			log.Error("no Android gateways configured")

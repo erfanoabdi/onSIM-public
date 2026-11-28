@@ -39,7 +39,7 @@ service.
 
 | Provider | Status | Notes |
 | --- | --- | --- |
-| Daria Android 15 | System Companion | Uses USB debugging and a platform-signed ROM package. [Daria and Linphone setup](firmware/README.md) |
+| Daria Android 15 | System Companion | Uses outbound TLS and a platform-signed ROM package. [Daria and Linphone setup](firmware/README.md) |
 | OnePlus 5 Android 10 | Legacy Companion | Uses USB debugging, root/Magisk, and the OnePlus audio route |
 | SIM7600 | Hardware-dependent | Calls/SMS depend on modem firmware, carrier registration, VoLTE/fallback support, and USB PCM |
 | Mock | Development | Exercises the Web/API without placing real calls or messages |
@@ -127,7 +127,7 @@ Telegram Bot ── Bot API ─────┼── onSIM (Go)
 SIP client ──── Asterisk ────┘      │
                                     ├── SQLite + recordings
                                     └── Gateway provider
-                                         ├── Android Companion over private ADB forwards
+                                         ├── Android Companion over outbound TLS or private USB/ADB
                                          ├── SIM7600 AT + USB PCM
                                          └── Mock provider
 ```

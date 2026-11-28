@@ -34,6 +34,7 @@ type AndroidConfig struct {
 	TokenPath       string
 	ControlAddr     string
 	AudioAddr       string
+	NetworkListener net.Listener
 }
 
 type androidController struct {
@@ -53,6 +54,7 @@ type androidController struct {
 	pending map[string]chan wireMessage
 	nextID  atomic.Uint64
 	token   string
+	network *androidNetwork
 }
 
 type wireMessage struct {
@@ -120,7 +122,7 @@ func NewAndroid(cfg AndroidConfig, log *slog.Logger) Controller {
 	if cfg.AudioAddr == "" {
 		cfg.AudioAddr = "127.0.0.1:47101"
 	}
-	return &androidController{
+	controller := &androidController{
 		cfg: cfg, log: log, events: make(chan Event, 128),
 		pending: make(map[string]chan wireMessage),
 		status: Status{
@@ -128,9 +130,18 @@ func NewAndroid(cfg AndroidConfig, log *slog.Logger) Controller {
 			ADBState: "disconnected", ProtocolVersion: androidProtocolVersion,
 		},
 	}
+	if cfg.NetworkListener != nil {
+		controller.network = newAndroidNetwork(cfg.NetworkListener)
+		controller.status.Transport = "tls"
+	}
+	return controller
 }
 
 func (a *androidController) Start(ctx context.Context) {
+	if a.network != nil {
+		go a.runNetwork(ctx)
+		return
+	}
 	if err := a.prepare(); err != nil {
 		a.setOffline(err)
 	}
@@ -228,8 +239,8 @@ func (a *androidController) run(ctx context.Context) {
 		}
 		delay = time.Second
 		err := a.readLoop(ctx)
-		a.closeControl()
 		a.setOffline(err)
+		a.closeControl()
 	}
 }
 
@@ -268,13 +279,17 @@ func (a *androidController) connect(ctx context.Context) error {
 		conn.Close()
 		return fmt.Errorf("authenticate companion: %w", err)
 	}
+	a.setConnected(conn, writer)
+	return nil
+}
+
+func (a *androidController) setConnected(conn net.Conn, writer *bufio.Writer) {
 	a.mu.Lock()
 	a.conn, a.writer, a.healthy = conn, writer, true
 	a.status.ADBState = "device"
 	a.status.LastError = ""
 	a.mu.Unlock()
 	a.emit(Event{Type: "device.online"})
-	return nil
 }
 
 func (a *androidController) readLoop(ctx context.Context) error {
@@ -324,7 +339,7 @@ func (a *androidController) readLoop(ctx context.Context) error {
 func (a *androidController) handleEvent(ev androidEvent) {
 	switch ev.Event {
 	case "status.changed":
-		_, _ = a.request(context.Background(), "status", nil)
+		// Current Companions send an independent status frame.
 	case "audio.ready":
 		a.mu.Lock()
 		a.audio = true
@@ -390,7 +405,7 @@ func (a *androidController) updateStatus(raw json.RawMessage) {
 
 func (a *androidController) request(ctx context.Context, action string, data any) (wireMessage, error) {
 	a.mu.RLock()
-	healthy := a.healthy
+	healthy, originalConn := a.healthy, a.conn
 	a.mu.RUnlock()
 	if !healthy {
 		return wireMessage{}, errors.New("ANDROID_GATEWAY_OFFLINE")
@@ -407,12 +422,21 @@ func (a *androidController) request(ctx context.Context, action string, data any
 	msg := wireMessage{Version: androidProtocolVersion, Type: "request", ID: id, Action: action, Data: raw}
 	a.writeMu.Lock()
 	a.mu.RLock()
-	writer := a.writer
+	writer, conn := a.writer, a.conn
 	a.mu.RUnlock()
-	if writer == nil {
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	} else if writer == nil || conn != originalConn {
 		err = errors.New("ANDROID_GATEWAY_OFFLINE")
-	} else if err = json.NewEncoder(writer).Encode(msg); err == nil {
-		err = writer.Flush()
+	} else {
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if err = json.NewEncoder(writer).Encode(msg); err == nil {
+			err = writer.Flush()
+		}
+		_ = conn.SetWriteDeadline(time.Time{})
+		if err != nil {
+			_ = conn.Close()
+		}
 	}
 	a.writeMu.Unlock()
 	if err != nil {
@@ -509,6 +533,9 @@ func (a *androidController) EnableAudio(ctx context.Context, enabled bool) error
 func (a *androidController) OpenAudio(ctx context.Context) (io.ReadWriteCloser, error) {
 	if !a.AudioCapable() {
 		return nil, errors.New("ANDROID_AUDIO_UNAVAILABLE")
+	}
+	if a.network != nil {
+		return a.openNetworkAudio(ctx)
 	}
 	dialer := net.Dialer{Timeout: 5 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", a.cfg.AudioAddr)

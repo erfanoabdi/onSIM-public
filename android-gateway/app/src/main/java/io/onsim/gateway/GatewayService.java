@@ -43,6 +43,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -59,11 +60,13 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.SSLSocket;
 
 public class GatewayService extends Service {
     private static final String TAG = "OnSIMGateway";
@@ -79,6 +82,7 @@ public class GatewayService extends Service {
     private static final ConcurrentLinkedQueue<JSONObject> pendingEvents = new ConcurrentLinkedQueue<>();
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final ExecutorService eventExecutor = Executors.newSingleThreadExecutor();
     private final Object audioSessionLock = new Object();
     private volatile BufferedWriter controlWriter;
     private volatile boolean running;
@@ -95,25 +99,36 @@ public class GatewayService extends Service {
     private volatile int signalLevel = -1;
     private LocalServerSocket controlServer;
     private LocalServerSocket audioServer;
-    private volatile LocalSocket activeAudio;
+    private volatile Closeable activeAudio;
+    private volatile Closeable activeControl;
+    private volatile NetworkGateway networkEndpoint;
     private PhoneStateListener signalListener;
 
     public static GatewayService instance() { return service; }
+
+    boolean networkConnected() { return activeControl instanceof SSLSocket; }
 
     @Override public void onCreate() {
         super.onCreate();
         service = this;
         createNotification();
-        startForeground(7600, notification("Waiting for USB/ADB connection"));
+        networkEndpoint = NetworkGateway.read(gatewayPreferences());
+        startForeground(7600, notification(networkEndpoint == null
+                ? "Waiting for USB/ADB connection" : "Connecting to onSIM over TLS"));
         qualifyAudio();
         registerSignalListener();
         running = true;
         executor.execute(this::serveControl);
         executor.execute(this::serveAudio);
+        executor.execute(this::serveNetwork);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
+            String address = intent.getStringExtra(NetworkGateway.ADDRESS_KEY);
+            if (address != null) configureNetwork(address,
+                    intent.getStringExtra(NetworkGateway.PIN_KEY),
+                    intent.getStringExtra(NetworkGateway.NETWORK_TOKEN_KEY));
             String token = intent.getStringExtra("token");
             if (token != null && token.length() >= 32) {
                 gatewayPreferences().edit().putString(TOKEN_KEY, token).apply();
@@ -127,15 +142,71 @@ public class GatewayService extends Service {
         closeQuietly(controlServer);
         closeQuietly(audioServer);
         closeAudioSocket(activeAudio);
+        closeAudioSocket(activeControl);
         if (signalListener != null) {
             getSystemService(TelephonyManager.class).listen(signalListener, PhoneStateListener.LISTEN_NONE);
         }
+        eventExecutor.shutdown();
         executor.shutdownNow();
         service = null;
         super.onDestroy();
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
+
+    private synchronized void configureNetwork(String address, String pin, String token) {
+        NetworkGateway endpoint;
+        try {
+            endpoint = new NetworkGateway(address, pin == null ? "" : pin, token == null ? "" : token);
+        } catch (IllegalArgumentException error) {
+            Log.w(TAG, "Invalid TLS gateway pairing settings");
+            return;
+        }
+        if (!gatewayPreferences().edit().putString(NetworkGateway.ADDRESS_KEY, address.trim())
+                .putString(NetworkGateway.PIN_KEY, endpoint.pin)
+                .putString(NetworkGateway.NETWORK_TOKEN_KEY, endpoint.token).commit()) {
+            Log.w(TAG, "Could not store TLS gateway pairing settings");
+            return;
+        }
+        networkEndpoint = endpoint;
+        Closeable previousControl = activeControl;
+        Closeable previousAudio = activeAudio;
+        executor.execute(() -> {
+            closeAudioSocket(previousControl);
+            closeAudioSocket(previousAudio);
+        });
+    }
+
+    private void serveNetwork() {
+        int delay = 1;
+        NetworkGateway last = null;
+        while (running) {
+            NetworkGateway endpoint = networkEndpoint;
+            if (endpoint != last) {
+                delay = 1;
+                last = endpoint;
+            }
+            if (endpoint != null) {
+                try (SSLSocket socket = endpoint.connect("control", "")) {
+                    if (networkEndpoint != endpoint || !running) continue;
+                    Log.i(TAG, "TLS gateway authenticated");
+                    delay = 1;
+                    runControl(socket, new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                            StandardCharsets.UTF_8)), new BufferedWriter(new OutputStreamWriter(
+                            socket.getOutputStream(), StandardCharsets.UTF_8)), endpoint);
+                } catch (Exception error) {
+                    if (running) Log.w(TAG, "TLS gateway disconnected: " + error.getClass().getSimpleName());
+                }
+            }
+            try {
+                Thread.sleep(1000L * delay);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (endpoint != null) delay = Math.min(16, delay * 2);
+        }
+    }
 
     private void serveControl() {
         try {
@@ -154,6 +225,7 @@ public class GatewayService extends Service {
         try (LocalSocket ignored = socket;
              BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
              BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8))) {
+            if (networkEndpoint != null) return;
             String first = reader.readLine();
             if (first == null) return;
             JSONObject auth = new JSONObject(first);
@@ -165,24 +237,45 @@ public class GatewayService extends Service {
                 writer.flush();
                 return;
             }
-            controlWriter = writer;
             Log.i(TAG, "ADB control client authenticated");
             writer.write(response("", new JSONObject().put("authenticated", true)).toString());
             writer.newLine();
             writer.flush();
-            flushPending();
-            syncRecentMessages();
-            emitStatus();
+            runControl(socket, reader, writer, null);
+        } catch (Exception error) {
+            Log.e(TAG, "Control client failed", error);
+        }
+    }
+
+    private void runControl(Closeable socket, BufferedReader reader, BufferedWriter writer,
+                            NetworkGateway endpoint) throws Exception {
+        synchronized (this) {
+            if (networkEndpoint != endpoint || !running) return;
+            if (activeControl != null) closeAudioSocket(activeControl);
+            activeControl = socket;
+            controlWriter = writer;
+        }
+        try {
+            eventExecutor.execute(() -> {
+                flushPending();
+                syncRecentMessages();
+                emitStatus();
+            });
             String line;
             while ((line = reader.readLine()) != null) {
+                if (networkEndpoint != endpoint || activeControl != socket) break;
                 JSONObject request = new JSONObject(line);
                 if (!"request".equals(request.optString("type"))) continue;
                 handleRequest(request, writer);
             }
-        } catch (Exception error) {
-            Log.e(TAG, "Control client failed", error);
         } finally {
-            controlWriter = null;
+            synchronized (this) {
+                if (activeControl == socket) {
+                    activeControl = null;
+                    controlWriter = null;
+                    if (endpoint != null) closeAudioSocket(activeAudio);
+                }
+            }
         }
     }
 
@@ -227,6 +320,15 @@ public class GatewayService extends Service {
                     // The media session owns handset-mic isolation while streaming.
                     // Web mute silences only the injected PCM during that session.
                     if (!uplinkActive) GatewayInCallService.setGatewayMuted(injectedMuted);
+                    reply = response(id, new JSONObject());
+                    break;
+                case "audio.connect":
+                    NetworkGateway endpoint = networkEndpoint;
+                    Closeable control = activeControl;
+                    String audioId = data.getString("id");
+                    if (endpoint == null || !(control instanceof SSLSocket) || writer != controlWriter ||
+                            !audioId.matches("[0-9a-f]{32}")) throw new IllegalStateException("AUDIO_ROUTE_UNAVAILABLE");
+                    executor.execute(() -> connectNetworkAudio(endpoint, control, audioId));
                     reply = response(id, new JSONObject());
                     break;
                 case "audio.enable":
@@ -282,12 +384,35 @@ public class GatewayService extends Service {
     }
 
     private void handleAudio(LocalSocket socket) {
-        synchronized (audioSessionLock) {
-            handleAudioSession(socket);
+        try (LocalSocket ignored = socket) {
+            if (networkEndpoint != null) return;
+            InputStream input = socket.getInputStream();
+            String supplied = readLineUnbuffered(input, 256);
+            int separator = supplied.indexOf(':');
+            if (separator <= 0 || !validHmac("audio", supplied.substring(0, separator),
+                    supplied.substring(separator + 1))) return;
+            synchronized (audioSessionLock) {
+                if (networkEndpoint == null) handleAudioSession(socket, input, socket.getOutputStream(), null);
+            }
+        } catch (IOException error) {
+            Log.w(TAG, "ADB audio socket closed", error);
         }
     }
 
-    private void handleAudioSession(LocalSocket socket) {
+    private void connectNetworkAudio(NetworkGateway endpoint, Closeable control, String id) {
+        try (SSLSocket socket = endpoint.connect("audio", id)) {
+            synchronized (audioSessionLock) {
+                if (networkEndpoint == endpoint && activeControl == control) {
+                    handleAudioSession(socket, socket.getInputStream(), socket.getOutputStream(), control);
+                }
+            }
+        } catch (Exception error) {
+            if (running && audioEnabled) Log.w(TAG, "TLS audio connection failed: " + error.getClass().getSimpleName());
+        }
+    }
+
+    private void handleAudioSession(Closeable socket, InputStream input, OutputStream output,
+                                    Closeable control) {
         AudioRecord record = null;
         Socket uplink = null;
         AudioTrack directUplink = null;
@@ -297,18 +422,16 @@ public class GatewayService extends Service {
         boolean physicalMicMuted = false;
         boolean previousMicMuted = false;
         AtomicBoolean routeFailed = new AtomicBoolean(false);
-        try (LocalSocket ignored = socket) {
-            String supplied = readLineUnbuffered(socket.getInputStream(), 256);
-            int separator = supplied.indexOf(':');
-            if (separator <= 0 || !validHmac("audio", supplied.substring(0, separator),
-                    supplied.substring(separator + 1))) return;
+        try (Closeable ignored = socket) {
             audioCall = GatewayInCallService.currentCall();
             if (!audioEnabled || audioCall == null ||
                     (BuildConfig.SYSTEM_EDITION && audioCall.getState() != Call.STATE_ACTIVE)) {
                 throw new IllegalStateException("CALL_AUDIO_NOT_ACTIVE");
             }
-            activeAudio = socket;
-            if (!audioEnabled) return;
+            synchronized (this) {
+                if (!audioEnabled || (control == null ? networkEndpoint != null : activeControl != control)) return;
+                activeAudio = socket;
+            }
             int inSize = Math.max(1280, AudioRecord.getMinBufferSize(16000,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
             // VOICE_CALL records both directions on Qualcomm and feeds the
@@ -343,7 +466,6 @@ public class GatewayService extends Service {
             audioDownlinkOK = true;
             audioUplinkOK = false;
             audioLastError = "";
-            InputStream input = socket.getInputStream();
             if (directUplink != null) {
                 AudioTrack track = directUplink;
                 directWriter = executor.submit(() -> copyUplink(input, null, track, socket, routeFailed));
@@ -351,7 +473,6 @@ public class GatewayService extends Service {
                 OutputStream activeUplink = uplink.getOutputStream();
                 executor.execute(() -> copyUplink(input, activeUplink, null, socket, routeFailed));
             }
-            OutputStream output = socket.getOutputStream();
             byte[] frame = new byte[640];
             while (running && audioEnabled && (!BuildConfig.SYSTEM_EDITION ||
                     GatewayInCallService.currentCall() == audioCall)) {
@@ -427,7 +548,7 @@ public class GatewayService extends Service {
         }
     }
 
-    private static void closeAudioSocket(LocalSocket socket) {
+    private static void closeAudioSocket(Closeable socket) {
         if (socket != null) try { socket.close(); } catch (IOException ignored) {}
     }
 
@@ -499,6 +620,21 @@ public class GatewayService extends Service {
         System.arraycopy(raw, 0, out, offset, raw.length);
     }
 
+    static String hmac(String secret, String value) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return hex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static String hex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            int b = value & 0xff;
+            result.append(Character.forDigit(b >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+        }
+        return result.toString();
+    }
+
     private static void putLE16(byte[] out, int offset, int value) {
         out[offset] = (byte) value;
         out[offset + 1] = (byte) (value >>> 8);
@@ -512,7 +648,7 @@ public class GatewayService extends Service {
     }
 
     private void copyUplink(InputStream input, OutputStream uplink, AudioTrack track,
-                            LocalSocket socket, AtomicBoolean routeFailed) {
+                            Closeable socket, AtomicBoolean routeFailed) {
         byte[] mono = new byte[640];
         byte[] stereo = new byte[1280];
         boolean routeQualified = false;
@@ -745,9 +881,12 @@ public class GatewayService extends Service {
 
     private void emitStatus() {
         try {
-            JSONObject msg = base("status").put("data", status());
-            writeEvent(msg);
-        } catch (Exception ignored) {}
+            eventExecutor.execute(() -> {
+                try {
+                    writeEvent(base("status").put("data", status()));
+                } catch (Exception ignored) {}
+            });
+        } catch (RejectedExecutionException ignored) {}
     }
 
     public static void emitCallEvent(String event, Call call, String reason) {
@@ -793,11 +932,25 @@ public class GatewayService extends Service {
             if (subscriptionId >= 0) data.put("subscriptionId", subscriptionId);
             JSONObject message = base("event").put("data", data);
             GatewayService current = service;
-            if (current == null || !current.writeEvent(message)) {
-                while (pendingEvents.size() >= 100) pendingEvents.poll();
-                pendingEvents.offer(message);
-            }
+            if (current == null) queueEvent(message);
+            else current.dispatchEvent(message);
         } catch (JSONException ignored) {}
+    }
+
+    private void dispatchEvent(JSONObject message) {
+        // Telecom and SMS callbacks can run on Android's main thread.
+        try {
+            eventExecutor.execute(() -> {
+                if (!writeEvent(message)) queueEvent(message);
+            });
+        } catch (RejectedExecutionException ignored) {
+            queueEvent(message);
+        }
+    }
+
+    private static void queueEvent(JSONObject message) {
+        while (pendingEvents.size() >= 100) pendingEvents.poll();
+        pendingEvents.offer(message);
     }
 
     private boolean writeEvent(JSONObject message) {
@@ -840,12 +993,7 @@ public class GatewayService extends Service {
         String secret = token();
         if (secret.length() < 32 || nonce.length() != 32 || supplied.length() != 64) return false;
         try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] digest = mac.doFinal((scope + ":" + nonce).getBytes(StandardCharsets.UTF_8));
-            StringBuilder expected = new StringBuilder(digest.length * 2);
-            for (byte value : digest) expected.append(String.format("%02x", value & 0xff));
-            return constantTimeEquals(expected.toString(), supplied);
+            return constantTimeEquals(hmac(secret, scope + ":" + nonce), supplied);
         } catch (Exception ignored) {
             return false;
         }
@@ -898,17 +1046,21 @@ public class GatewayService extends Service {
     }
 
     private SharedPreferences gatewayPreferences() {
+        return gatewayPreferences(this);
+    }
+
+    static SharedPreferences gatewayPreferences(Context context) {
         if (BuildConfig.SYSTEM_EDITION) {
-            return createDeviceProtectedStorageContext().getSharedPreferences("onsim_gateway", MODE_PRIVATE);
+            return context.createDeviceProtectedStorageContext().getSharedPreferences("onsim_gateway", MODE_PRIVATE);
         }
-        return getSharedPreferences(PREFS, MODE_PRIVATE);
+        return context.getSharedPreferences(PREFS, MODE_PRIVATE);
     }
 
     private String token() {
         return gatewayPreferences().getString(TOKEN_KEY, "");
     }
 
-    private static String readLineUnbuffered(InputStream input, int max) throws IOException {
+    static String readLineUnbuffered(InputStream input, int max) throws IOException {
         byte[] data = new byte[max];
         int length = 0;
         while (length < max) {

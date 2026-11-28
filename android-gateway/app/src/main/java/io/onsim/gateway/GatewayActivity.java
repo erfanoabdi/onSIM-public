@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.role.RoleManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -14,7 +15,9 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +25,12 @@ import java.util.List;
 public class GatewayActivity extends Activity {
     private TextView status;
     private EditText number;
+    private final Runnable updateConnection = new Runnable() {
+        @Override public void run() {
+            refreshConnection();
+            status.postDelayed(this, 1000);
+        }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -50,7 +59,10 @@ public class GatewayActivity extends Activity {
         root.addView(answer, match());
         root.addView(hangup, match());
         root.addView(setup, match());
-        setContentView(root);
+        addServerPairing(root);
+        ScrollView screen = new ScrollView(this);
+        screen.addView(root);
+        setContentView(screen);
 
         Intent intent = getIntent();
         if (intent != null && intent.getData() != null && "tel".equals(intent.getData().getScheme())) {
@@ -62,12 +74,70 @@ public class GatewayActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        updateConnection.run();
+    }
+
+    @Override protected void onPause() {
+        status.removeCallbacks(updateConnection);
+        super.onPause();
+    }
+
+    private void refreshConnection() {
         TelecomManager tm = getSystemService(TelecomManager.class);
         String dialer = tm == null ? "" : tm.getDefaultDialerPackage();
         RoleManager rm = getSystemService(RoleManager.class);
         boolean sms = rm != null && rm.isRoleHeld(RoleManager.ROLE_SMS);
+        GatewayService gateway = GatewayService.instance();
+        boolean tlsConfigured = !gatewayPreferences().getString(NetworkGateway.ADDRESS_KEY, "").isEmpty();
+        String connection = tlsConfigured
+                ? (gateway != null && gateway.networkConnected() ? "TLS connected" : "TLS connecting")
+                : (gateway != null ? "USB/ADB ready" : "Starting");
         status.setText("onSIM Gateway\nDefault dialer: " + getPackageName().equals(dialer) +
-                "\nDefault SMS app: " + sms + "\nUSB/ADB service: " + (GatewayService.instance() != null ? "Running" : "Starting"));
+                "\nDefault SMS app: " + sms + "\nConnection: " + connection);
+    }
+
+    private void addServerPairing(LinearLayout root) {
+        SharedPreferences prefs = gatewayPreferences();
+        EditText address = new EditText(this);
+        address.setSingleLine();
+        address.setHint("Server host:port");
+        address.setText(prefs.getString(NetworkGateway.ADDRESS_KEY, ""));
+        EditText fingerprint = new EditText(this);
+        fingerprint.setSingleLine();
+        fingerprint.setHint("Certificate fingerprint (optional)");
+        fingerprint.setText(prefs.getString(NetworkGateway.PIN_KEY, ""));
+        EditText pairingToken = new EditText(this);
+        pairingToken.setSingleLine();
+        pairingToken.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        pairingToken.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pairingToken.setHint("Pairing token");
+        root.addView(address, match());
+        root.addView(fingerprint, match());
+        root.addView(pairingToken, match());
+        root.addView(button("Connect over TLS", view -> {
+            String host = address.getText().toString();
+            String pin = fingerprint.getText().toString();
+            String token = pairingToken.getText().toString();
+            if (token.isEmpty()) token = prefs.getString(NetworkGateway.NETWORK_TOKEN_KEY, "");
+            try {
+                new NetworkGateway(host, pin, token);
+            } catch (IllegalArgumentException error) {
+                Toast.makeText(this, "Check the server address, certificate fingerprint, and pairing token.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            startForegroundService(new Intent(this, GatewayService.class)
+                    .putExtra(NetworkGateway.ADDRESS_KEY, host)
+                    .putExtra(NetworkGateway.PIN_KEY, pin)
+                    .putExtra(NetworkGateway.NETWORK_TOKEN_KEY, token));
+            pairingToken.setText("");
+            status.setText("Connecting to onSIM over TLS");
+        }), match());
+    }
+
+    private SharedPreferences gatewayPreferences() {
+        return GatewayService.gatewayPreferences(this);
     }
 
     private void provisionRoles() {

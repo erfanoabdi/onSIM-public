@@ -15,6 +15,7 @@ Do not create a real `.env` inside the repository.
 | `ONSIM_GATEWAY_MODE` | legacy mode | `android`, `sim7600`, or `mock` |
 | `ONSIM_MODEM_MODE` | `auto` | Legacy provider selection; `mock` is development-only |
 | `ONSIM_ANDROID_SERIAL` | empty | Single-phone ADB serial |
+| `ONSIM_ANDROID_TLS_LISTEN` | empty | Listen address for one outbound Android connection over TLS. Uses `ONSIM_TLS_CERT` and `ONSIM_TLS_KEY` |
 | `ONSIM_ANDROID_GATEWAYS` | empty | JSON array for multiple Android gateways |
 | `ONSIM_ANDROID_SUBSCRIPTION_ID` | `auto` | Legacy single-phone subscription selection |
 | `ONSIM_ANDROID_ADB_SERVER_SOCKET` | `tcp:127.0.0.1:5038` | Container-private ADB daemon |

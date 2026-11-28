@@ -14,7 +14,7 @@ The host runs only Podman user services, udev rules, and USB permissions.
 - Debian 12/13, Raspberry Pi OS, or another system with rootless Podman
 - `podman`, `crun`, `git`, `curl`, `openssl`, and `systemd --user`
 - A user allowed to run lingering services
-- For Android: USB debugging and either the [Daria system Companion](../firmware/README.md) or a compatible rooted OnePlus with the legacy Companion
+- For Android: the [Daria system Companion over TLS](../firmware/README.md), or USB debugging with a compatible legacy Companion
 - For SIM7600: recognized serial/PCM interfaces and adequate USB power
 
 Do not run the application as root and do not use a privileged container.

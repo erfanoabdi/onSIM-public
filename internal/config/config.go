@@ -30,6 +30,7 @@ type Config struct {
 	AndroidADBHome         string
 	AndroidADBServerSocket string
 	AndroidToken           string
+	AndroidTLSListen       string
 	AndroidControl         string
 	AndroidAudio           string
 	AndroidGateways        []AndroidGateway
@@ -77,6 +78,7 @@ func Load() Config {
 		AndroidADB:             env("ONSIM_ANDROID_ADB", "adb"),
 		AndroidADBHome:         env("ONSIM_ANDROID_ADB_HOME", filepath.Join(data, "adb")),
 		AndroidADBServerSocket: env("ONSIM_ANDROID_ADB_SERVER_SOCKET", "tcp:127.0.0.1:5038"),
+		AndroidTLSListen:       os.Getenv("ONSIM_ANDROID_TLS_LISTEN"),
 		AndroidToken:           env("ONSIM_ANDROID_TOKEN", filepath.Join(data, "android.token")),
 		AndroidControl:         env("ONSIM_ANDROID_CONTROL_ADDR", "127.0.0.1:47100"),
 		AndroidAudio:           env("ONSIM_ANDROID_AUDIO_ADDR", "127.0.0.1:47101"),

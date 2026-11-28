@@ -1,14 +1,14 @@
 # Install onSIM with Daria and Linphone
 
-The Daria holds the SIM and connects over USB to an always-on host. Use the
+The Daria holds the SIM and opens a TLS connection to an always-on host. Use the
 onSIM web panel for outgoing calls and SMS. Incoming calls also ring in
 Linphone on the iPhone. Incoming SMS arrive there in one chat from the gateway
 account, with the cellular sender's number in each message.
 
 ```text
-Daria SIM ⇄ system Companion ⇄ private USB/ADB ⇄ onSIM ⇄ web panel
-                                                 ├── Asterisk → Linphone calls
-                                                 └── SIP MESSAGE → Linphone chat
+Daria SIM ⇄ system Companion ⇄ TLS ⇄ onSIM ⇄ web panel
+                                      ├── Asterisk → Linphone calls
+                                      └── SIP MESSAGE → Linphone chat
 ```
 
 ## 1. Install the Companion in the Daria ROM
@@ -33,12 +33,7 @@ PRODUCT_PACKAGES += DariaOnSIMGW
 Build and install the matching ROM using your Daria product workflow. Soong
 platform-signs and preinstalls `io.onsim.gateway` with its permission files.
 The Companion runs without root, Magisk, or Shizuku. Open it once, select it as
-the default SMS app, then enable USB debugging and authorize your host. Leave
-the stock phone app as the default dialer.
-
-On the bench we used a platform-signed APK under the BSP's allowlisted test
-package, `android.test.settings`. Use `io.onsim.gateway` for the ROM build and
-the provisioning command below.
+the default SMS app, and leave the stock phone app as the default dialer.
 
 ## 2. Prepare the Linphone accounts
 
@@ -49,12 +44,10 @@ notifications. The host uses the gateway account for outgoing SIP signaling.
 ## 3. Start onSIM and Asterisk
 
 On the Mac we ran onSIM natively and Asterisk in OrbStack with host networking.
-Run these commands from the repository root with OrbStack running. Use the
-Android SDK's `adb` and install the native build tools if needed.
+Run these commands from the repository root with OrbStack running.
 
 ```sh
 brew install go node opus pkgconf
-adb devices -l
 npm --prefix web ci
 npm --prefix web run build
 rsync -a --delete --exclude=README.txt web/dist/ webui/dist/
@@ -65,7 +58,8 @@ docker build -f Containerfile -t onsim-daria:local .
 For an always-on Linux host, use the [Podman installation guide](../docs/INSTALL.md).
 Place the account file under the mounted data directory and set
 `ONSIM_LINPHONE_ACCOUNT_FILE=/var/lib/onsim/asterisk/linphone-account.json` in
-the private environment file.
+the private environment file. Set `ONSIM_ANDROID_TLS_LISTEN` to the host
+address the phone can reach. Restart onSIM, then Asterisk.
 
 On the Mac, create a private data directory and enter the gateway username,
 gateway password, and iPhone username in the JSON shown below. Use usernames
@@ -95,30 +89,41 @@ turnusername=turn-client-username
 turnpassword=turn-client-password
 ```
 
-Start the Mac host with the USB serial from `adb devices -l`. The first run
-creates the control token and Asterisk's PJSIP configuration in the data
-directory.
+Generate a private certificate for the Mac listener and start onSIM. Replace
+`YOUR_PRIVATE_HOST_IP` with the Mac's LAN or VPN address reachable from the
+Daria. The first run creates `android.token` and Asterisk's PJSIP configuration.
+
+```sh
+scripts/generate-tls.sh "$onsim_data"
+```
+
+You can also point `ONSIM_TLS_CERT` and `ONSIM_TLS_KEY` at a publicly trusted
+certificate and key for a hostname the Daria can resolve.
 
 ```sh
 ONSIM_GATEWAY_MODE=android \
-ONSIM_ANDROID_SERIAL=REPLACE_WITH_USB_SERIAL \
-ONSIM_ANDROID_ADB_SERVER_SOCKET=tcp:127.0.0.1:5037 \
+ONSIM_ANDROID_TLS_LISTEN=YOUR_PRIVATE_HOST_IP:9444 \
 ONSIM_LISTEN=127.0.0.1:18080 \
 ONSIM_DATA_DIR="$onsim_data" \
 ONSIM_LINPHONE_ACCOUNT_FILE="$onsim_data/asterisk/linphone-account.json" \
 ./onsim
 ```
 
-In another terminal, provision the token over USB, start Asterisk, and check
-that its Linphone registration reports `Registered`.
+In another terminal, read the pairing token and fingerprint. On the Daria
+enter the same server address, the pairing token, and the fingerprint value
+after `=` in the Companion, then tap **Connect over TLS**. Leave the fingerprint blank
+when using a publicly trusted certificate that matches the server hostname.
+When rotating a pinned certificate, update its fingerprint in the Companion.
 
 ```sh
 onsim_data="$HOME/.local/share/onsim-daria"
-daria_serial=REPLACE_WITH_USB_SERIAL
-adb -s "$daria_serial" shell am start-foreground-service \
-  -n io.onsim.gateway/.GatewayService \
-  --es token "$(cat "$onsim_data/android.token")"
+cat "$onsim_data/android.token"
+openssl x509 -in "$onsim_data/tls/onsim.crt" -noout -sha256 -fingerprint
+```
 
+Start Asterisk and check that its Linphone registration reports `Registered`.
+
+```sh
 docker run -d --name onsim-daria-asterisk --restart unless-stopped \
   --network host -v "$onsim_data:/var/lib/onsim" onsim-daria:local asterisk
 
@@ -127,11 +132,11 @@ docker exec onsim-daria-asterisk asterisk -rx 'pjsip show registrations'
 
 Open [onSIM on the Mac](http://127.0.0.1:18080), create the administrator
 password, grant microphone access, and turn on **SIP forwarding** in Settings.
-For remote web access,
-use a browser-trusted HTTPS URL. Browser WebRTC TURN uses
+For remote web access, use a browser-trusted HTTPS URL. Browser WebRTC TURN uses
 `ONSIM_TURN_URL` and `ONSIM_TURN_SECRET_FILE`; Asterisk uses
-`rtp-local.conf`. Keep ADB and its forwards on loopback and keep the entire
-data directory out of Git. [Configuration reference](../docs/CONFIGURATION.md)
+`rtp-local.conf`. Keep the pairing token and the entire data directory out of Git. The TLS
+listener serves one phone and accepts raw TLS over TCP. When migrating an existing USB setup, keep the old
+`ONSIM_ANDROID_SERIAL` value to preserve its gateway ID. [Configuration reference](../docs/CONFIGURATION.md)
 
 ## 4. Verify the installation
 
@@ -140,7 +145,7 @@ data directory out of Git. [Configuration reference](../docs/CONFIGURATION.md)
 2. Lock the iPhone on mobile data, then use another phone to call the Daria
    SIM and send it an SMS. Answer in Linphone, check two-way audio, and check
    the incoming SMS in Linphone chat.
-3. Reboot the Daria while the host stays up. Check whether onSIM reconnects
+3. With USB unplugged, reboot the Daria while the host stays up. Check whether onSIM reconnects
    before the first Android unlock, then repeat a call and an SMS. The
    Companion starts at boot and keeps its token in device-protected storage.
 

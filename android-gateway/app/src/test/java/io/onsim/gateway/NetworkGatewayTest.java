@@ -1,0 +1,26 @@
+package io.onsim.gateway;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+
+public class NetworkGatewayTest {
+    private static final String TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    @Test public void validatesPairingSettings() {
+        NetworkGateway gateway = new NetworkGateway(" gateway.example.test:9444 ", "AB:".repeat(31) + "AB", TOKEN);
+        assertEquals("gateway.example.test", gateway.host);
+        assertEquals(9444, gateway.port);
+        assertEquals("ab".repeat(32), gateway.pin);
+        assertThrows(IllegalArgumentException.class, () -> new NetworkGateway("gateway.example.test", "", TOKEN));
+        assertThrows(IllegalArgumentException.class, () -> new NetworkGateway("gateway.example.test:9444/path", "", TOKEN));
+        assertThrows(IllegalArgumentException.class, () -> new NetworkGateway("gateway.example.test:9444", "bad", TOKEN));
+        assertThrows(IllegalArgumentException.class, () -> new NetworkGateway("gateway.example.test:9444", "", "short"));
+    }
+
+    @Test public void signsTheHostChallenge() throws Exception {
+        assertEquals("3bc71316064c7ae3bf75214c8038b3e6ed40d87d53018da84d42e244857efdfa",
+                GatewayService.hmac(TOKEN, "network:control:00000000000000000000000000000000:"));
+    }
+}
