@@ -31,6 +31,7 @@ Do not create a real `.env` inside the repository.
 | `ONSIM_SIP_ASTERISK` | `127.0.0.1:5060` | Asterisk endpoint |
 | `ONSIM_SIP_TARGET` | `1001` | Extension rung for cellular calls |
 | `ONSIM_ASTERISK_CONFIG` | under data dir | Generated Asterisk credential include |
+| `ONSIM_LINPHONE_ACCOUNT_FILE` | empty | Private account JSON for incoming calls and SMS forwarded to hosted Linphone |
 
 Example multi-phone configuration:
 
@@ -43,6 +44,35 @@ Feature switches, Telegram token/chat ID, SIP credentials, caller-identification
 provider, and filter rules are managed in the authenticated Settings page.
 Secret values returned to the browser are blanked; leaving a secret input blank
 preserves the stored value.
+
+## Hosted Linphone forwarding
+
+Use two `sip.linphone.org` accounts. Sign in to the recipient account on the
+iPhone and enable Linphone notifications. The gateway account is used by onSIM
+and Asterisk. Save its credentials outside Git, in a file readable only by the
+deployment user:
+
+```json
+{"username":"gateway-account","password":"replace-me","recipient":"iphone-account"}
+```
+
+Set `ONSIM_LINPHONE_ACCOUNT_FILE` to that file, using its path inside the
+container for a container deployment. Restart onSIM to generate the PJSIP
+configuration, then restart Asterisk. Keep the Asterisk extension at `1001`
+and enable **SIP forwarding** in onSIM Settings. Check
+`asterisk -rx 'pjsip show registrations'` for a registered Linphone trunk.
+
+Incoming calls ring in Linphone and in the web panel. Incoming SMS appear as
+plain-text Linphone chat messages from the gateway account, with the cellular
+sender identified in the message. The SIP delivery status records acceptance
+by Linphone's server. Use the web panel for outbound cellular calls and SMS.
+
+The Asterisk host needs outbound TLS to `sip.linphone.org:5061` and SRTP support.
+On a NAT network, set `stunaddr=stun.linphone.org:3478` in
+`<data>/asterisk/rtp-local.conf` and restart Asterisk. For a TURN relay, use
+`turnaddr`, `turnusername`, and `turnpassword` in the same private file.
+Test audio in both directions and notifications with the iPhone locked on
+mobile data.
 
 ## Public URLs and proxies
 

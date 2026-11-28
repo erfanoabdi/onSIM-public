@@ -31,18 +31,20 @@ import (
 
 type Config struct {
 	Listen, Asterisk, Target, GeneratedConfig string
+	LinphoneAccountFile                       string
 }
 
 type Gateway struct {
-	state  *store.State
-	app    *app.Service
-	media  *media.Manager
-	cfg    Config
-	log    *slog.Logger
-	ua     *sipgo.UserAgent
-	server *sipgo.Server
-	client *sipgo.Client
-	diago  *diago.Diago
+	state    *store.State
+	app      *app.Service
+	media    *media.Manager
+	cfg      Config
+	log      *slog.Logger
+	ua       *sipgo.UserAgent
+	server   *sipgo.Server
+	client   *sipgo.Client
+	diago    *diago.Diago
+	linphone *linphoneAccount
 
 	mu     sync.Mutex
 	legs   map[string]activeLeg
@@ -55,6 +57,13 @@ type activeLeg struct {
 }
 
 func New(state *store.State, service *app.Service, mediaManager *media.Manager, cfg Config, log *slog.Logger) (*Gateway, error) {
+	linphone, err := readLinphoneAccount(cfg.LinphoneAccountFile)
+	if err != nil {
+		return nil, err
+	}
+	if linphone != nil && cfg.Target != "1001" {
+		return nil, errors.New("Linphone forwarding requires Asterisk extension 1001")
+	}
 	host, port, err := splitHostPort(cfg.Listen)
 	if err != nil {
 		return nil, fmt.Errorf("sip listen: %w", err)
@@ -87,7 +96,7 @@ func New(state *store.State, service *app.Service, mediaManager *media.Manager, 
 	)
 	g := &Gateway{
 		state: state, app: service, media: mediaManager, cfg: cfg, log: log,
-		ua: ua, server: server, client: client, diago: dg,
+		ua: ua, server: server, client: client, diago: dg, linphone: linphone,
 		legs: map[string]activeLeg{}, wakeup: make(chan struct{}, 1),
 	}
 	server.OnMessage(g.handleMessage)
@@ -142,6 +151,10 @@ func (g *Gateway) CallEnded(call *domain.Call) {
 
 func (g *Gateway) handleDialog(dialog *diago.DialogServerSession) {
 	_ = dialog.Trying()
+	if g.linphone != nil {
+		_ = dialog.Respond(sip.StatusForbidden, "Inbound forwarding only", nil)
+		return
+	}
 	if !g.state.Settings().SIPEnabled {
 		_ = dialog.Respond(sip.StatusServiceUnavailable, "SIP gateway disabled", nil)
 		return
@@ -209,13 +222,15 @@ func (g *Gateway) originateIncoming(call *domain.Call) {
 		if errors.As(err, &responseErr) && responseErr.Res != nil {
 			lastStatus = responseErr.Res.StatusCode
 		}
-		if lastStatus == sip.StatusBusyHere || lastStatus == sip.StatusGlobalDecline {
+		if g.linphone == nil && (lastStatus == sip.StatusBusyHere || lastStatus == sip.StatusGlobalDecline) {
 			_, _ = g.app.Hangup(context.Background(), call.ID, "sip_rejected")
 		}
 		return
 	}
 	g.setLeg(call.ID, dialog, cancel)
 	defer g.clearLeg(call.ID, dialog)
+	stopOnBye := context.AfterFunc(dialog.Context(), cancel)
+	defer stopOnBye()
 	if _, err = g.app.AnswerFrom(context.Background(), call.ID, "sip"); err != nil {
 		_ = dialog.Hangup(context.Background())
 		return
@@ -225,6 +240,9 @@ func (g *Gateway) originateIncoming(call *domain.Call) {
 		return
 	}
 	g.bridgeDialog(ctx, call.ID, dialog)
+	if active := g.state.Call(call.ID); active != nil && active.State == domain.CallActive && active.MediaOwner == "sip" {
+		_, _ = g.app.Hangup(context.Background(), call.ID, "sip_hangup")
+	}
 }
 
 func (g *Gateway) bridgeDialog(ctx context.Context, callID string, dialog diago.DialogSession) {
@@ -295,6 +313,10 @@ func (g *Gateway) cancelIfClaimedElsewhere(ctx context.Context, cancel context.C
 }
 
 func (g *Gateway) handleMessage(req *sip.Request, tx sip.ServerTransaction) {
+	if g.linphone != nil {
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusForbidden, "Inbound forwarding only", nil))
+		return
+	}
 	if !g.state.Settings().SIPEnabled {
 		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusServiceUnavailable, "SIP gateway disabled", nil))
 		return
@@ -367,12 +389,15 @@ func (g *Gateway) deliverPending(ctx context.Context) {
 }
 
 func (g *Gateway) sendMessage(parent context.Context, msg *domain.Message) error {
+	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+	defer cancel()
+	if g.linphone != nil {
+		return g.linphone.sendSMS(ctx, g.client, msg)
+	}
 	host, port, err := splitHostPort(g.cfg.Asterisk)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
-	defer cancel()
 	req := sip.NewRequest(sip.MESSAGE, sip.Uri{Scheme: "sip", User: g.cfg.Target, Host: host, Port: port})
 	req.SetTransport("UDP")
 	req.AppendHeader(&sip.FromHeader{
@@ -493,6 +518,9 @@ func (g *Gateway) clearLeg(callID string, dialog diago.DialogSession) {
 }
 
 func (g *Gateway) ensureCredentials() error {
+	if g.linphone != nil {
+		return g.writeAsteriskConfig("")
+	}
 	settings := g.state.Settings()
 	if settings.SIPPassword == "" {
 		settings.SIPPassword = randomSecret()
@@ -505,6 +533,9 @@ func (g *Gateway) ensureCredentials() error {
 }
 
 func (g *Gateway) RevealCredentials() (map[string]string, error) {
+	if g.linphone != nil {
+		return nil, errors.New("LINPHONE_ACCOUNT_MANAGED_ON_HOST")
+	}
 	settings := g.state.Settings()
 	if settings.SIPPasswordSeen {
 		return nil, errors.New("CREDENTIAL_ALREADY_REVEALED")
@@ -517,6 +548,9 @@ func (g *Gateway) RevealCredentials() (map[string]string, error) {
 }
 
 func (g *Gateway) ResetCredentials() (map[string]string, error) {
+	if g.linphone != nil {
+		return nil, errors.New("LINPHONE_ACCOUNT_MANAGED_ON_HOST")
+	}
 	settings := g.state.Settings()
 	settings.SIPPassword = randomSecret()
 	settings.SIPPasswordSeen = true
@@ -556,12 +590,41 @@ func (g *Gateway) writeAsteriskConfig(password string) error {
 	if err := os.MkdirAll(filepath.Dir(g.cfg.GeneratedConfig), 0o750); err != nil {
 		return err
 	}
+	bind := "0.0.0.0"
+	if g.linphone != nil {
+		bind = "127.0.0.1"
+	}
 	content := fmt.Sprintf(`; Generated by onSIM. Local edits are overwritten.
 [transport-udp]
 type=transport
 protocol=udp
-bind=0.0.0.0:5060
+bind=%s:5060
 
+[onsim]
+type=aor
+contact=sip:%s
+qualify_frequency=30
+
+[onsim]
+type=endpoint
+transport=transport-udp
+context=from-onsim
+message_context=from-onsim-message
+disallow=all
+allow=ulaw
+aors=onsim
+direct_media=no
+dtmf_mode=rfc4733
+
+[onsim-identify]
+type=identify
+endpoint=onsim
+match=127.0.0.1
+`, bind, g.cfg.Listen)
+	if g.linphone != nil {
+		content += g.linphone.asteriskConfig()
+	} else {
+		content += fmt.Sprintf(`
 [1001-auth]
 type=auth
 auth_type=userpass
@@ -585,28 +648,8 @@ auth=1001-auth
 aors=1001
 direct_media=no
 dtmf_mode=rfc4733
-
-[onsim]
-type=aor
-contact=sip:%s
-qualify_frequency=30
-
-[onsim]
-type=endpoint
-transport=transport-udp
-context=from-onsim
-message_context=from-onsim-message
-disallow=all
-allow=ulaw
-aors=onsim
-direct_media=no
-dtmf_mode=rfc4733
-
-[onsim-identify]
-type=identify
-endpoint=onsim
-match=127.0.0.1
-`, password, g.cfg.Listen)
+`, password)
+	}
 	temp, err := os.CreateTemp(filepath.Dir(g.cfg.GeneratedConfig), ".pjsip-generated-*")
 	if err != nil {
 		return err

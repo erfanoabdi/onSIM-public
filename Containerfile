@@ -27,7 +27,7 @@ ARG ASTERISK_VERSION=22.10.1
 ARG ASTERISK_SHA256=0953564c44fa49827f3c9d70ca6e80db83828c9848440852c6be44c961855353
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates curl pkg-config libedit-dev libjansson-dev \
-    libsqlite3-dev libssl-dev libxml2-dev libncurses-dev uuid-dev && \
+    libsqlite3-dev libssl-dev libsrtp2-dev libxml2-dev libncurses-dev uuid-dev && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 RUN curl -fL --retry 5 "https://downloads.asterisk.org/pub/telephony/asterisk/releases/asterisk-${ASTERISK_VERSION}.tar.gz" -o asterisk.tar.gz && \
@@ -41,7 +41,7 @@ RUN ./configure --with-pjproject-bundled --with-jansson-bundled --disable-xmldoc
 
 FROM debian:bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    adb ca-certificates curl espeak-ng libcap2 libedit2 libjansson4 libsqlite3-0 libssl3 \
+    adb ca-certificates curl espeak-ng libcap2 libedit2 libjansson4 libsqlite3-0 libssl3 libsrtp2-1 \
     libxml2 libncurses6 libuuid1 libopus0 opus-tools tini util-linux && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=asterisk-build /asterisk-root/ /

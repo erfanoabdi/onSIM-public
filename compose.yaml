@@ -52,6 +52,7 @@ services:
       ONSIM_SIP_ASTERISK: 127.0.0.1:5060
       ONSIM_SIP_TARGET: "1001"
       ONSIM_ASTERISK_CONFIG: /var/lib/onsim/asterisk/pjsip-generated.conf
+      ONSIM_LINPHONE_ACCOUNT_FILE: ${ONSIM_LINPHONE_ACCOUNT_FILE:-}
     group_add:
       - keep-groups
     volumes:

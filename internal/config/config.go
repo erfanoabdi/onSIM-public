@@ -41,6 +41,7 @@ type Config struct {
 	SIPAsterisk            string
 	SIPTarget              string
 	AsteriskConfig         string
+	LinphoneAccountFile    string
 }
 
 type AndroidGateway struct {
@@ -87,6 +88,7 @@ func Load() Config {
 		SIPAsterisk:            env("ONSIM_SIP_ASTERISK", "127.0.0.1:5060"),
 		SIPTarget:              env("ONSIM_SIP_TARGET", "1001"),
 		AsteriskConfig:         env("ONSIM_ASTERISK_CONFIG", filepath.Join(data, "asterisk", "pjsip-generated.conf")),
+		LinphoneAccountFile:    os.Getenv("ONSIM_LINPHONE_ACCOUNT_FILE"),
 	}
 	if raw := os.Getenv("ONSIM_ANDROID_GATEWAYS"); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &cfg.AndroidGateways)

@@ -97,6 +97,7 @@ func main() {
 	bot := telegram.New(state, service, authManager, cfg.PublicURL, log)
 	sipGateway, err := sipgateway.New(state, service, mediaManager, sipgateway.Config{
 		Listen: cfg.SIPListen, Asterisk: cfg.SIPAsterisk, Target: cfg.SIPTarget, GeneratedConfig: cfg.AsteriskConfig,
+		LinphoneAccountFile: cfg.LinphoneAccountFile,
 	}, log)
 	if err != nil {
 		log.Error("initialize SIP gateway", "error", err)
