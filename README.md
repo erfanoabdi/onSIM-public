@@ -39,7 +39,8 @@ service.
 
 | Provider | Status | Notes |
 | --- | --- | --- |
-| Android | Primary target | Requires USB debugging, root/Magisk, the onSIM Companion, and a compatible in-call audio route |
+| Daria Android 15 | System Companion | Uses USB debugging and a platform-signed ROM package. [Daria and Linphone setup](firmware/README.md) |
+| OnePlus 5 Android 10 | Legacy Companion | Uses USB debugging, root/Magisk, and the OnePlus audio route |
 | SIM7600 | Hardware-dependent | Calls/SMS depend on modem firmware, carrier registration, VoLTE/fallback support, and USB PCM |
 | Mock | Development | Exercises the Web/API without placing real calls or messages |
 
@@ -87,6 +88,7 @@ separate user containers. Persistent state is stored outside the repository:
 Continue with the guide for your provider:
 
 - [Production installation](docs/INSTALL.md)
+- [Daria and Linphone setup](firmware/README.md)
 - [Android gateway setup](docs/ANDROID_GATEWAY.md)
 - [SIM7600 setup](docs/SIM7600.md)
 
