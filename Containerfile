@@ -44,7 +44,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     adb ca-certificates curl espeak-ng libcap2 libedit2 libjansson4 libsqlite3-0 libssl3 libsrtp2-1 \
     libxml2 libncurses6 libuuid1 libopus0 opus-tools tini util-linux && \
     rm -rf /var/lib/apt/lists/*
-COPY --from=asterisk-build /asterisk-root/ /
+COPY --from=asterisk-build /asterisk-root/usr/ /usr/
+COPY --from=asterisk-build /asterisk-root/var/lib/asterisk/ /var/lib/asterisk/
 COPY --from=go-build /out/onsim /usr/local/bin/onsim
 COPY --from=go-build /out/onsim-media-probe /usr/local/bin/onsim-media-probe
 COPY deploy/asterisk/asterisk-container.conf /etc/asterisk/asterisk.conf

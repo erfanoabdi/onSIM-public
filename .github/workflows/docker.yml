@@ -18,7 +18,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -35,16 +35,18 @@ jobs:
       - name: Smoke-test the gateway and Asterisk
         run: |
           tag="$IMAGE:sha-$GITHUB_SHA"
-          docker run --rm --entrypoint /usr/sbin/asterisk "$tag" -V
+          trap 'docker rm -f onsim-smoke asterisk-smoke >/dev/null 2>&1 || true' EXIT
           docker run --rm -d --name onsim-smoke -e ONSIM_GATEWAY_MODE=mock "$tag"
-          trap 'docker rm -f onsim-smoke >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name asterisk-smoke "$tag" asterisk
           for attempt in {1..20}; do
-            if docker exec onsim-smoke curl -fsS http://127.0.0.1:8080/healthz; then
+            if docker exec onsim-smoke curl -fsS http://127.0.0.1:8080/healthz &&
+               docker exec asterisk-smoke asterisk -rx 'module show like res_srtp.so' | grep -E 'res_srtp\.so.*Running'; then
               exit 0
             fi
             sleep 1
           done
           docker logs onsim-smoke
+          docker logs asterisk-smoke
           exit 1
 
       - name: Publish to GHCR
