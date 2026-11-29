@@ -43,6 +43,39 @@ notifications. The host uses the gateway account for outgoing SIP signaling.
 
 ## 3. Start onSIM and Asterisk
 
+### Linux server with Docker
+
+GitHub Actions publishes the Linux amd64 image as
+`ghcr.io/erfanoabdi/onsim-public:latest`. The Compose file runs onSIM and
+Asterisk from that image. Set the panel hostname to your HTTPS reverse proxy
+and point the proxy to `127.0.0.1:8989`. The phone connects directly to TCP
+port `9444` over TLS. Set `ONSIM_ANDROID_TLS_LISTEN` to a LAN or VPN address
+if the phone can reach the server privately.
+
+```sh
+export ONSIM_HOST_DATA="$HOME/.local/share/onsim"
+export ONSIM_PUBLIC_URL=https://panel.example.net
+export ONSIM_LINPHONE_ACCOUNT_FILE=/var/lib/onsim/asterisk/linphone-account.json
+install -d -m 0700 "$ONSIM_HOST_DATA/asterisk"
+scripts/generate-tls.sh "$ONSIM_HOST_DATA"
+```
+
+Create the account JSON in `$ONSIM_HOST_DATA/asterisk/linphone-account.json`
+with mode `0600` using the example below. Then deploy the image. If GHCR
+requires authentication, sign in with a GitHub token with `read:packages`.
+
+```sh
+docker compose -f compose.tls.yaml pull
+docker compose -f compose.tls.yaml up -d
+docker compose -f compose.tls.yaml exec asterisk asterisk -rx 'pjsip show registrations'
+```
+
+If Asterisk started before onSIM wrote its configuration and the registration
+is missing, restart Asterisk once. Pair the phone with the generated
+`$ONSIM_HOST_DATA/android.token` and certificate fingerprint as shown below.
+
+### Mac host
+
 On the Mac we ran onSIM natively and Asterisk in OrbStack with host networking.
 Run these commands from the repository root with OrbStack running.
 

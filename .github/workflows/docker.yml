@@ -1,0 +1,56 @@
+name: Docker image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-publish
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the Linux amd64 image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build -f Containerfile \
+            --build-arg "ONSIM_REVISION=$GITHUB_SHA" \
+            --build-arg "ONSIM_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$image:sha-$GITHUB_SHA" -t "$image:latest" .
+
+      - name: Smoke-test the gateway and Asterisk
+        run: |
+          tag="$IMAGE:sha-$GITHUB_SHA"
+          docker run --rm --entrypoint /usr/sbin/asterisk "$tag" -V
+          docker run --rm -d --name onsim-smoke -e ONSIM_GATEWAY_MODE=mock "$tag"
+          trap 'docker rm -f onsim-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if docker exec onsim-smoke curl -fsS http://127.0.0.1:8080/healthz; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs onsim-smoke
+          exit 1
+
+      - name: Publish to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:latest"

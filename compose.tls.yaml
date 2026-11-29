@@ -1,0 +1,40 @@
+name: onsim-tls
+
+services:
+  asterisk:
+    image: ${ONSIM_IMAGE:-ghcr.io/erfanoabdi/onsim-public:latest}
+    command: [asterisk]
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${ONSIM_HOST_DATA:?Set ONSIM_HOST_DATA to a private absolute directory}:/var/lib/onsim
+      - asterisk-run:/run/asterisk
+    healthcheck:
+      test: [CMD, asterisk, -rx, core show uptime]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  onsim:
+    image: ${ONSIM_IMAGE:-ghcr.io/erfanoabdi/onsim-public:latest}
+    command: [onsim]
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    environment:
+      ONSIM_GATEWAY_MODE: android
+      ONSIM_DATA_DIR: /var/lib/onsim
+      ONSIM_LISTEN: 127.0.0.1:8989
+      ONSIM_PUBLIC_URL: ${ONSIM_PUBLIC_URL:?Set ONSIM_PUBLIC_URL to the HTTPS panel address}
+      ONSIM_ANDROID_TLS_LISTEN: ${ONSIM_ANDROID_TLS_LISTEN:-0.0.0.0:9444}
+      ONSIM_LINPHONE_ACCOUNT_FILE: ${ONSIM_LINPHONE_ACCOUNT_FILE:-}
+      ONSIM_TURN_URL: ${ONSIM_TURN_URL:-}
+      ONSIM_TURN_SECRET_FILE: ${ONSIM_TURN_SECRET_FILE:-}
+    volumes:
+      - ${ONSIM_HOST_DATA:?Set ONSIM_HOST_DATA to a private absolute directory}:/var/lib/onsim
+      - asterisk-run:/run/asterisk
+
+volumes:
+  asterisk-run:
