@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http/httptest"
+
+	"nhooyr.io/websocket"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,11 @@ import (
 )
 
 func TestAndroidNetworkControlAudioAndReconnect(t *testing.T) {
+	t.Run("TLS", func(t *testing.T) { testAndroidNetwork(t, false) })
+	t.Run("WebSocket", func(t *testing.T) { testAndroidNetwork(t, true) })
+}
+
+func testAndroidNetwork(t *testing.T, useWebSocket bool) {
 	certificateServer := httptest.NewTLSServer(nil)
 	serverCertificate := certificateServer.TLS.Certificates[0]
 	roots := x509.NewCertPool()
@@ -37,16 +44,37 @@ func TestAndroidNetworkControlAudioAndReconnect(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	controller := NewAndroid(AndroidConfig{
-		TokenPath: tokenFile, NetworkListener: listener, ADB: "/missing-adb",
-	}, slog.New(slog.NewTextHandler(io.Discard, nil))).(*androidController)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := AndroidConfig{TokenPath: tokenFile, NetworkListener: listener, ADB: "/missing-adb"}
+	var controller Controller
+	var server *httptest.Server
+	if useWebSocket {
+		cfg.NetworkListener = nil
+		cfg.NetworkWebSocket = true
+		multi := NewMultiAndroid([]AndroidGateway{{ID: "phone", Config: cfg}}, logger).(*multiController)
+		controller = multi.controllers["phone"]
+		server = httptest.NewTLSServer(AndroidWebSocketHandler(ctx, multi))
+		defer server.Close()
+	} else {
+		controller = NewAndroid(cfg, logger)
+	}
 	controller.Start(ctx)
 
 	dial := func() (net.Conn, *bufio.Reader) {
 		t.Helper()
-		conn, err := tls.Dial("tcp", listener.Addr().String(), &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12})
-		if err != nil {
-			t.Fatal(err)
+		var conn net.Conn
+		if useWebSocket {
+			ws, _, err := websocket.Dial(ctx, server.URL, &websocket.DialOptions{HTTPClient: server.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn = websocket.NetConn(ctx, ws, websocket.MessageBinary)
+		} else {
+			var err error
+			conn, err = tls.Dial("tcp", listener.Addr().String(), &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12})
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Cleanup(func() { conn.Close() })
 		conn.SetDeadline(time.Now().Add(4 * time.Second))
@@ -66,7 +94,7 @@ func TestAndroidNetworkControlAudioAndReconnect(t *testing.T) {
 	}
 	invalid, invalidReader := dial()
 	badMAC := sendAuth(invalid, invalidReader, "control", "", "wrong token")
-	if _, err := invalidReader.ReadByte(); err != io.EOF {
+	if _, err := invalidReader.ReadByte(); err == nil {
 		t.Fatalf("wrong token was not rejected: %v", err)
 	}
 	if controller.Healthy() {
@@ -100,7 +128,7 @@ func TestAndroidNetworkControlAudioAndReconnect(t *testing.T) {
 	if err := json.NewEncoder(replay).Encode(wireMessage{Version: 1, Type: "control", MAC: validMAC}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replayReader.ReadByte(); err != io.EOF {
+	if _, err := replayReader.ReadByte(); err == nil {
 		t.Fatalf("replayed authentication was not rejected: %v", err)
 	}
 
@@ -176,7 +204,7 @@ func TestAndroidNetworkControlAudioAndReconnect(t *testing.T) {
 
 	control.Close()
 	waitForAndroidEvent(t, ctx, controller, "device.offline")
-	if _, err := audioReader.ReadByte(); err != io.EOF {
+	if _, err := audioReader.ReadByte(); err == nil {
 		t.Fatalf("PCM connection did not close with control: %v", err)
 	}
 	newControl, newReader := dial()

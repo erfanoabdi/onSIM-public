@@ -26,15 +26,16 @@ import (
 const androidProtocolVersion = 1
 
 type AndroidConfig struct {
-	ADB             string
-	ADBHome         string
-	ADBServerSocket string
-	Serial          string
-	SubscriptionID  string
-	TokenPath       string
-	ControlAddr     string
-	AudioAddr       string
-	NetworkListener net.Listener
+	ADB              string
+	ADBHome          string
+	ADBServerSocket  string
+	Serial           string
+	SubscriptionID   string
+	TokenPath        string
+	ControlAddr      string
+	AudioAddr        string
+	NetworkListener  net.Listener
+	NetworkWebSocket bool
 }
 
 type androidController struct {
@@ -130,9 +131,12 @@ func NewAndroid(cfg AndroidConfig, log *slog.Logger) Controller {
 			ADBState: "disconnected", ProtocolVersion: androidProtocolVersion,
 		},
 	}
-	if cfg.NetworkListener != nil {
+	if cfg.NetworkListener != nil || cfg.NetworkWebSocket {
 		controller.network = newAndroidNetwork(cfg.NetworkListener)
 		controller.status.Transport = "tls"
+		if cfg.NetworkWebSocket {
+			controller.status.Transport = "wss"
+		}
 	}
 	return controller
 }

@@ -74,9 +74,13 @@ func main() {
 				ControlAddr: controlAddr, AudioAddr: audioAddr,
 			}})
 		}
-		if cfg.AndroidTLSListen != "" {
+		if cfg.AndroidTLSListen != "" || cfg.AndroidWebSocket {
+			if cfg.AndroidTLSListen != "" && cfg.AndroidWebSocket {
+				log.Error("configure either the Android WebSocket or the dedicated TLS listener")
+				os.Exit(1)
+			}
 			if len(gateways) > 1 {
-				log.Error("the TLS listener serves one Android gateway")
+				log.Error("the network transport serves one Android gateway")
 				os.Exit(1)
 			}
 			if len(gateways) == 0 {
@@ -84,20 +88,24 @@ func main() {
 					TokenPath: cfg.AndroidToken, SubscriptionID: cfg.AndroidSubID,
 				}})
 			}
-			cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
-			if err != nil {
-				log.Error("load Android gateway TLS certificate", "error", err)
-				os.Exit(1)
+			if cfg.AndroidWebSocket {
+				gateways[0].Config.NetworkWebSocket = true
+			} else {
+				cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+				if err != nil {
+					log.Error("load Android gateway TLS certificate", "error", err)
+					os.Exit(1)
+				}
+				listener, err := tls.Listen("tcp", cfg.AndroidTLSListen, &tls.Config{
+					Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12,
+				})
+				if err != nil {
+					log.Error("listen for Android gateway", "error", err)
+					os.Exit(1)
+				}
+				gateways[0].Config.NetworkListener = listener
+				log.Info("Android outbound TLS gateway listening", "address", listener.Addr())
 			}
-			listener, err := tls.Listen("tcp", cfg.AndroidTLSListen, &tls.Config{
-				Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12,
-			})
-			if err != nil {
-				log.Error("listen for Android gateway", "error", err)
-				os.Exit(1)
-			}
-			gateways[0].Config.NetworkListener = listener
-			log.Info("Android outbound TLS gateway listening", "address", listener.Addr())
 		}
 		if len(gateways) == 0 {
 			log.Error("no Android gateways configured")
@@ -146,7 +154,14 @@ func main() {
 	if cfg.TLSListen != "" {
 		listen = cfg.TLSListen
 	}
-	server := &http.Server{Addr: listen, Handler: api.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 70 * time.Second, WriteTimeout: 0}
+	handler := api.Handler()
+	if cfg.AndroidWebSocket && cfg.GatewayMode == "android" {
+		mux := http.NewServeMux()
+		mux.Handle("GET /api/v1/android/connect", modem.AndroidWebSocketHandler(ctx, modemController))
+		mux.Handle("/", handler)
+		handler = mux
+	}
+	server := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 70 * time.Second, WriteTimeout: 0}
 	go func() {
 		log.Info("onSIM listening", "address", listen, "gateway_mode", cfg.GatewayMode, "tls", cfg.TLSListen != "")
 		var serveErr error

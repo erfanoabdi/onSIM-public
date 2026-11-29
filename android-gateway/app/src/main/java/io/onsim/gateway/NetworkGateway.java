@@ -4,7 +4,10 @@ import android.content.SharedPreferences;
 
 import org.json.JSONObject;
 
+import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
@@ -30,24 +33,31 @@ final class NetworkGateway {
     final int port;
     final String pin;
     final String token;
+    private final String webSocketURL;
 
     NetworkGateway(String address, String pin, String token) {
-        URI uri = URI.create("tls://" + address.trim());
-        if (uri.getHost() == null || uri.getPort() < 1 || uri.getPort() > 65535 ||
-                uri.getUserInfo() != null || !uri.getRawPath().isEmpty() ||
+        String endpoint = address.trim();
+        boolean web = endpoint.startsWith("https://") || endpoint.startsWith("wss://");
+        URI uri = URI.create(web ? endpoint : "tls://" + endpoint);
+        if (uri.getHost() == null || (!web && uri.getPort() < 1) || uri.getPort() == 0 || uri.getPort() > 65535 ||
+                uri.getUserInfo() != null || (!uri.getRawPath().isEmpty() && !(web && "/".equals(uri.getRawPath()))) ||
                 uri.getRawQuery() != null || uri.getRawFragment() != null) {
-            throw new IllegalArgumentException("Enter the server as host:port.");
+            throw new IllegalArgumentException("Enter an HTTPS server URL or host:port.");
         }
         this.pin = pin.trim().replace(":", "").toLowerCase(Locale.ROOT);
         if (!this.pin.isEmpty() && !this.pin.matches("[0-9a-f]{64}")) {
             throw new IllegalArgumentException("Enter a SHA-256 certificate fingerprint.");
+        }
+        if (web && !this.pin.isEmpty()) {
+            throw new IllegalArgumentException("Clear the certificate fingerprint for a trusted HTTPS server.");
         }
         this.token = token.trim();
         if (!this.token.matches("[0-9a-fA-F]{64}")) {
             throw new IllegalArgumentException("Enter the 64-character pairing token.");
         }
         host = uri.getHost();
-        port = uri.getPort();
+        port = uri.getPort() < 0 && web ? 443 : uri.getPort();
+        webSocketURL = web ? "wss://" + uri.getRawAuthority() + "/api/v1/android/connect" : null;
     }
 
     static NetworkGateway read(SharedPreferences prefs) {
@@ -57,7 +67,39 @@ final class NetworkGateway {
                 prefs.getString(NETWORK_TOKEN_KEY, ""));
     }
 
-    SSLSocket connect(String type, String id) throws Exception {
+    static final class Connection implements Closeable {
+        final InputStream input;
+        final OutputStream output;
+        private final Closeable socket;
+
+        Connection(InputStream input, OutputStream output, Closeable socket) {
+            this.input = input;
+            this.output = output;
+            this.socket = socket;
+        }
+
+        @Override public void close() throws IOException { socket.close(); }
+    }
+
+    Connection connect(String type, String id) throws Exception {
+        Connection link = webSocketURL == null ? connectTLS() : GatewayWebSocket.connect(webSocketURL);
+        try {
+            String challenge = GatewayService.readLineUnbuffered(link.input, 40);
+            if (!challenge.matches("[0-9a-f]{32}")) throw new IOException("Invalid TLS gateway challenge");
+            JSONObject auth = new JSONObject().put("version", 1).put("type", type).put("nonce", id)
+                    .put("mac", GatewayService.hmac(token, "network:" + type + ":" + challenge + ":" + id));
+            link.output.write((auth + "\n").getBytes(StandardCharsets.UTF_8));
+            if (!"OK".equals(GatewayService.readLineUnbuffered(link.input, 8))) {
+                throw new IOException("TLS gateway pairing rejected");
+            }
+            return link;
+        } catch (Exception error) {
+            try { link.close(); } catch (IOException ignored) {}
+            throw error;
+        }
+    }
+
+    private Connection connectTLS() throws Exception {
         Socket tcp = new Socket();
         try {
             tcp.connect(new InetSocketAddress(host, port), 6000);
@@ -73,16 +115,8 @@ final class NetworkGateway {
                 socket.setSSLParameters(parameters);
             }
             socket.startHandshake();
-            String challenge = GatewayService.readLineUnbuffered(socket.getInputStream(), 40);
-            if (!challenge.matches("[0-9a-f]{32}")) throw new IOException("Invalid TLS gateway challenge");
-            JSONObject auth = new JSONObject().put("version", 1).put("type", type).put("nonce", id)
-                    .put("mac", GatewayService.hmac(token, "network:" + type + ":" + challenge + ":" + id));
-            socket.getOutputStream().write((auth + "\n").getBytes(StandardCharsets.UTF_8));
-            if (!"OK".equals(GatewayService.readLineUnbuffered(socket.getInputStream(), 8))) {
-                throw new IOException("TLS gateway pairing rejected");
-            }
             socket.setSoTimeout(35000);
-            return socket;
+            return new Connection(socket.getInputStream(), socket.getOutputStream(), socket);
         } catch (Exception error) {
             try { tcp.close(); } catch (IOException ignored) {}
             throw error;

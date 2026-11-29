@@ -8,10 +8,13 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"nhooyr.io/websocket"
 )
 
 type androidNetwork struct {
@@ -20,10 +23,11 @@ type androidNetwork struct {
 	mu       sync.Mutex
 	audio    map[string]chan net.Conn
 	session  context.Context
+	slots    chan struct{}
 }
 
 func newAndroidNetwork(listener net.Listener) *androidNetwork {
-	return &androidNetwork{listener: listener, control: make(chan net.Conn), audio: make(map[string]chan net.Conn)}
+	return &androidNetwork{listener: listener, control: make(chan net.Conn), audio: make(map[string]chan net.Conn), slots: make(chan struct{}, 16)}
 }
 
 // Preserve bytes that arrived with the authentication line, including PCM.
@@ -46,16 +50,20 @@ func (c *androidPCMConn) Close() error {
 
 func (a *androidController) runNetwork(ctx context.Context) {
 	n := a.network
-	defer n.listener.Close()
 	token, err := os.ReadFile(a.cfg.TokenPath)
 	if err != nil || len(strings.TrimSpace(string(token))) < 32 {
 		a.setOffline(errors.New("ANDROID_TOKEN_INVALID"))
 		return
 	}
+	n.mu.Lock()
 	a.token = strings.TrimSpace(string(token))
-	stopListener := context.AfterFunc(ctx, func() { _ = n.listener.Close() })
-	defer stopListener()
-	go a.acceptNetwork(ctx)
+	n.mu.Unlock()
+	if n.listener != nil {
+		defer n.listener.Close()
+		stopListener := context.AfterFunc(ctx, func() { _ = n.listener.Close() })
+		defer stopListener()
+		go a.acceptNetwork(ctx)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -107,7 +115,7 @@ func (a *androidController) keepNetworkAlive(ctx context.Context, conn net.Conn)
 
 func (a *androidController) acceptNetwork(ctx context.Context) {
 	// Bound unauthenticated connections while they perform TLS and auth.
-	slots := make(chan struct{}, 16)
+	slots := a.network.slots
 	for {
 		conn, err := a.network.listener.Accept()
 		if err != nil {
@@ -159,7 +167,13 @@ func (a *androidController) authenticateNetwork(ctx context.Context, conn net.Co
 	default:
 		return false
 	}
-	expected := hmacHex(a.token, "network:"+auth.Type+":"+challenge+":"+auth.Nonce)
+	a.network.mu.Lock()
+	token := a.token
+	a.network.mu.Unlock()
+	if token == "" {
+		return false
+	}
+	expected := hmacHex(token, "network:"+auth.Type+":"+challenge+":"+auth.Nonce)
 	if destination == nil || !hmac.Equal([]byte(auth.MAC), []byte(expected)) {
 		return false
 	}
@@ -217,4 +231,35 @@ func (a *androidController) openNetworkAudio(ctx context.Context) (io.ReadWriteC
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// AndroidWebSocketHandler serves the binary gateway transport through the web proxy.
+func AndroidWebSocketHandler(ctx context.Context, controller Controller) http.Handler {
+	multi, ok := controller.(*multiController)
+	if !ok {
+		return http.NotFoundHandler()
+	}
+	for _, gateway := range multi.controllers {
+		if gateway.cfg.NetworkWebSocket {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case gateway.network.slots <- struct{}{}:
+					defer func() { <-gateway.network.slots }()
+				default:
+					http.Error(w, "Gateway busy", http.StatusServiceUnavailable)
+					return
+				}
+				ws, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				conn := websocket.NetConn(ctx, ws, websocket.MessageBinary)
+				ws.SetReadLimit(1 << 20)
+				if !gateway.authenticateNetwork(ctx, conn) {
+					_ = ws.CloseNow()
+				}
+			})
+		}
+	}
+	return http.NotFoundHandler()
 }

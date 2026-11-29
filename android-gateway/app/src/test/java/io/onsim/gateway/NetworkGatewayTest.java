@@ -19,6 +19,14 @@ public class NetworkGatewayTest {
         assertThrows(IllegalArgumentException.class, () -> new NetworkGateway("gateway.example.test:9444", "", "short"));
     }
 
+    @Test public void acceptsAWSSDomainOnHTTPSPort() {
+        NetworkGateway gateway = new NetworkGateway("https://gateway.example.test", "", TOKEN);
+        assertEquals("gateway.example.test", gateway.host);
+        assertEquals(443, gateway.port);
+        assertThrows(IllegalArgumentException.class,
+                () -> new NetworkGateway("http://gateway.example.test", "", TOKEN));
+    }
+
     @Test public void signsTheHostChallenge() throws Exception {
         assertEquals("3bc71316064c7ae3bf75214c8038b3e6ed40d87d53018da84d42e244857efdfa",
                 GatewayService.hmac(TOKEN, "network:control:00000000000000000000000000000000:"));

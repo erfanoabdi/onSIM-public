@@ -100,7 +100,7 @@ public class GatewayActivity extends Activity {
         SharedPreferences prefs = gatewayPreferences();
         EditText address = new EditText(this);
         address.setSingleLine();
-        address.setHint("Server host:port");
+        address.setHint("HTTPS server URL or host:port");
         address.setText(prefs.getString(NetworkGateway.ADDRESS_KEY, ""));
         EditText fingerprint = new EditText(this);
         fingerprint.setSingleLine();

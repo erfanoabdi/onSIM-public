@@ -66,7 +66,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import javax.net.ssl.SSLSocket;
 
 public class GatewayService extends Service {
     private static final String TAG = "OnSIMGateway";
@@ -106,7 +105,7 @@ public class GatewayService extends Service {
 
     public static GatewayService instance() { return service; }
 
-    boolean networkConnected() { return activeControl instanceof SSLSocket; }
+    boolean networkConnected() { return activeControl instanceof NetworkGateway.Connection; }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -187,13 +186,13 @@ public class GatewayService extends Service {
                 last = endpoint;
             }
             if (endpoint != null) {
-                try (SSLSocket socket = endpoint.connect("control", "")) {
+                try (NetworkGateway.Connection socket = endpoint.connect("control", "")) {
                     if (networkEndpoint != endpoint || !running) continue;
                     Log.i(TAG, "TLS gateway authenticated");
                     delay = 1;
-                    runControl(socket, new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                    runControl(socket, new BufferedReader(new InputStreamReader(socket.input,
                             StandardCharsets.UTF_8)), new BufferedWriter(new OutputStreamWriter(
-                            socket.getOutputStream(), StandardCharsets.UTF_8)), endpoint);
+                            socket.output, StandardCharsets.UTF_8)), endpoint);
                 } catch (Exception error) {
                     if (running) Log.w(TAG, "TLS gateway disconnected: " + error.getClass().getSimpleName());
                 }
@@ -326,7 +325,7 @@ public class GatewayService extends Service {
                     NetworkGateway endpoint = networkEndpoint;
                     Closeable control = activeControl;
                     String audioId = data.getString("id");
-                    if (endpoint == null || !(control instanceof SSLSocket) || writer != controlWriter ||
+                    if (endpoint == null || !(control instanceof NetworkGateway.Connection) || writer != controlWriter ||
                             !audioId.matches("[0-9a-f]{32}")) throw new IllegalStateException("AUDIO_ROUTE_UNAVAILABLE");
                     executor.execute(() -> connectNetworkAudio(endpoint, control, audioId));
                     reply = response(id, new JSONObject());
@@ -400,10 +399,10 @@ public class GatewayService extends Service {
     }
 
     private void connectNetworkAudio(NetworkGateway endpoint, Closeable control, String id) {
-        try (SSLSocket socket = endpoint.connect("audio", id)) {
+        try (NetworkGateway.Connection socket = endpoint.connect("audio", id)) {
             synchronized (audioSessionLock) {
                 if (networkEndpoint == endpoint && activeControl == control) {
-                    handleAudioSession(socket, socket.getInputStream(), socket.getOutputStream(), control);
+                    handleAudioSession(socket, socket.input, socket.output, control);
                 }
             }
         } catch (Exception error) {
