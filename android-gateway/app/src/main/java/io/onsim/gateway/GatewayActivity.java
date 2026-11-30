@@ -88,7 +88,8 @@ public class GatewayActivity extends Activity {
         RoleManager rm = getSystemService(RoleManager.class);
         boolean sms = rm != null && rm.isRoleHeld(RoleManager.ROLE_SMS);
         GatewayService gateway = GatewayService.instance();
-        boolean tlsConfigured = !gatewayPreferences().getString(NetworkGateway.ADDRESS_KEY, "").isEmpty();
+        boolean tlsConfigured = !gatewayPreferences().getString(
+                NetworkGateway.ADDRESS_KEY, NetworkGateway.DEFAULT_ADDRESS).isEmpty();
         String connection = tlsConfigured
                 ? (gateway != null && gateway.networkConnected() ? "TLS connected" : "TLS connecting")
                 : (gateway != null ? "USB/ADB ready" : "Starting");
@@ -101,7 +102,7 @@ public class GatewayActivity extends Activity {
         EditText address = new EditText(this);
         address.setSingleLine();
         address.setHint("HTTPS server URL or host:port");
-        address.setText(prefs.getString(NetworkGateway.ADDRESS_KEY, ""));
+        address.setText(prefs.getString(NetworkGateway.ADDRESS_KEY, NetworkGateway.DEFAULT_ADDRESS));
         EditText fingerprint = new EditText(this);
         fingerprint.setSingleLine();
         fingerprint.setHint("Certificate fingerprint (optional)");
@@ -119,7 +120,10 @@ public class GatewayActivity extends Activity {
             String host = address.getText().toString();
             String pin = fingerprint.getText().toString();
             String token = pairingToken.getText().toString();
-            if (token.isEmpty()) token = prefs.getString(NetworkGateway.NETWORK_TOKEN_KEY, "");
+            if (token.isEmpty() && host.trim().equals(
+                    prefs.getString(NetworkGateway.ADDRESS_KEY, NetworkGateway.DEFAULT_ADDRESS))) {
+                token = NetworkGateway.savedToken(prefs);
+            }
             try {
                 new NetworkGateway(host, pin, token);
             } catch (IllegalArgumentException error) {

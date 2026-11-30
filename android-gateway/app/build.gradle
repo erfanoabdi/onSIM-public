@@ -3,6 +3,14 @@ plugins {
 }
 
 def systemEdition = providers.gradleProperty("onsim.systemEdition").map { it.toBoolean() }.orElse(false).get()
+def pairingAddress = systemEdition ? providers.environmentVariable("ONSIM_ANDROID_PAIRING_ADDRESS").orElse("").get().trim() : ""
+def pairingToken = systemEdition ? providers.environmentVariable("ONSIM_ANDROID_PAIRING_TOKEN").orElse("").get().trim() : ""
+if (pairingAddress || pairingToken) {
+    if (!(pairingAddress ==~ /https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?\/?/)
+            || !(pairingToken ==~ /[0-9a-fA-F]{64}/)) {
+        throw new GradleException("Provide an HTTPS pairing address and a 64-character hexadecimal pairing token.")
+    }
+}
 
 android {
     namespace "io.onsim.gateway"
@@ -16,12 +24,14 @@ android {
         // HydrogenOS framework permits that read-only telephony query.
         targetSdk systemEdition ? 35 : 28
         buildConfigField "boolean", "SYSTEM_EDITION", systemEdition.toString()
+        buildConfigField "String", "DEFAULT_PAIRING_ADDRESS", "\"${pairingAddress}\""
+        buildConfigField "String", "DEFAULT_PAIRING_TOKEN", "\"${pairingToken}\""
         manifestPlaceholders = [
             foregroundType: systemEdition ? "specialUse" : "microphone",
             gatewayCallUi: (!systemEdition).toString(),
         ]
-        versionCode 15
-        versionName "1.5.2"
+        versionCode 16
+        versionName "1.5.3"
     }
 
     buildFeatures {

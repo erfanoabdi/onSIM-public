@@ -1,8 +1,15 @@
 package io.onsim.gateway;
 
+import android.content.SharedPreferences;
+
 import org.junit.Test;
 
+import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.util.Map;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 
 public class NetworkGatewayTest {
@@ -25,6 +32,36 @@ public class NetworkGatewayTest {
         assertEquals(443, gateway.port);
         assertThrows(IllegalArgumentException.class,
                 () -> new NetworkGateway("http://gateway.example.test", "", TOKEN));
+    }
+
+    @Test public void usesBundledPairingWithEmptyPreferences() {
+        NetworkGateway gateway = NetworkGateway.read(preferences(Map.of()));
+        if (BuildConfig.DEFAULT_PAIRING_TOKEN.isEmpty()) {
+            assertNull(gateway);
+        } else {
+            URI address = URI.create(BuildConfig.DEFAULT_PAIRING_ADDRESS);
+            assertEquals(address.getHost(), gateway.host);
+            assertEquals(address.getPort() < 0 ? 443 : address.getPort(), gateway.port);
+        }
+    }
+
+    @Test public void savedPairingOverridesBundledPairing() {
+        NetworkGateway gateway = NetworkGateway.read(preferences(Map.of(
+                NetworkGateway.ADDRESS_KEY, "https://gateway.example.test",
+                NetworkGateway.NETWORK_TOKEN_KEY, TOKEN)));
+        assertEquals("gateway.example.test", gateway.host);
+        assertEquals(TOKEN, gateway.token);
+    }
+
+    private static SharedPreferences preferences(Map<String, String> values) {
+        return (SharedPreferences) Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
+                new Class<?>[]{SharedPreferences.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "contains": return values.containsKey(args[0]);
+                        case "getString": return values.getOrDefault(args[0], (String) args[1]);
+                        default: throw new UnsupportedOperationException(method.getName());
+                    }
+                });
     }
 
     @Test public void signsTheHostChallenge() throws Exception {

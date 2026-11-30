@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <config>
     <allow-in-power-save package="io.onsim.gateway"/>
+    <initial-package-state package="io.onsim.gateway" stopped="false"/>
 </config>

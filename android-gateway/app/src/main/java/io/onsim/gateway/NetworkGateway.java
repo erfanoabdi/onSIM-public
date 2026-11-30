@@ -28,6 +28,7 @@ final class NetworkGateway {
     static final String ADDRESS_KEY = "network_address";
     static final String PIN_KEY = "network_pin";
     static final String NETWORK_TOKEN_KEY = "network_token";
+    static final String DEFAULT_ADDRESS = BuildConfig.DEFAULT_PAIRING_ADDRESS;
 
     final String host;
     final int port;
@@ -61,10 +62,14 @@ final class NetworkGateway {
     }
 
     static NetworkGateway read(SharedPreferences prefs) {
-        String address = prefs.getString(ADDRESS_KEY, "");
+        String address = prefs.getString(ADDRESS_KEY, DEFAULT_ADDRESS);
         if (address.isEmpty()) return null;
-        return new NetworkGateway(address, prefs.getString(PIN_KEY, ""),
-                prefs.getString(NETWORK_TOKEN_KEY, ""));
+        return new NetworkGateway(address, prefs.getString(PIN_KEY, ""), savedToken(prefs));
+    }
+
+    static String savedToken(SharedPreferences prefs) {
+        return prefs.contains(ADDRESS_KEY) ? prefs.getString(NETWORK_TOKEN_KEY, "")
+                : BuildConfig.DEFAULT_PAIRING_TOKEN;
     }
 
     static final class Connection implements Closeable {
