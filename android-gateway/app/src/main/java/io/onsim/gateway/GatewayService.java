@@ -27,6 +27,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.provider.Telephony;
 import android.provider.ContactsContract.PhoneLookup;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.database.Cursor;
 import android.telecom.Call;
 import android.telecom.TelecomManager;
@@ -351,6 +352,9 @@ public class GatewayService extends Service {
                     break;
                 case "contacts.lookup":
                     reply = response(id, lookupContactNames(data.getJSONArray("numbers")));
+                    break;
+                case "contacts.search":
+                    reply = response(id, searchContacts(data.optString("query")));
                     break;
                 case "sms.delete":
                     int deleted = getContentResolver().delete(
@@ -755,9 +759,7 @@ public class GatewayService extends Service {
 
     private JSONObject lookupContactNames(JSONArray numbers) throws JSONException {
         if (numbers.length() > 25) throw new IllegalArgumentException("TOO_MANY_CONTACT_NUMBERS");
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            throw new SecurityException("CONTACTS_PERMISSION_REQUIRED");
-        }
+        requireContactsPermission();
         JSONObject names = new JSONObject();
         for (int i = 0; i < numbers.length(); i++) {
             String number = numbers.getString(i);
@@ -772,6 +774,32 @@ public class GatewayService extends Service {
             }
         }
         return names;
+    }
+
+    private void requireContactsPermission() {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException("CONTACTS_PERMISSION_REQUIRED");
+        }
+    }
+
+    private JSONObject searchContacts(String query) throws JSONException {
+        requireContactsPermission();
+        if (query.length() > 80) throw new IllegalArgumentException("INVALID_CONTACT_QUERY");
+        Uri uri = query.isEmpty() ? Phone.CONTENT_URI
+                : Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(query));
+        JSONArray contacts = new JSONArray();
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{Phone.DISPLAY_NAME, Phone.NUMBER, Phone.NORMALIZED_NUMBER},
+                null, null, Phone.SORT_KEY_PRIMARY + " ASC")) {
+            while (cursor != null && contacts.length() < 50 && cursor.moveToNext()) {
+                String number = cursor.getString(2);
+                if (number == null || number.isEmpty()) number = cursor.getString(1);
+                if (number == null || number.trim().isEmpty()) continue;
+                contacts.put(new JSONObject().put("displayName", cursor.getString(0))
+                        .put("number", number));
+            }
+        }
+        return new JSONObject().put("contacts", contacts);
     }
 
     private void sendSMS(String clientId, String number, String body, String requestedSub) throws Exception {

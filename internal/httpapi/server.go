@@ -66,6 +66,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.require(s.logout))
 	s.mux.HandleFunc("GET /api/v1/state", s.require(s.snapshot))
 	s.mux.HandleFunc("GET /api/v1/contact-names", s.require(s.contactNames))
+	s.mux.HandleFunc("GET /api/v1/contacts", s.require(s.searchContacts))
 	s.mux.HandleFunc("GET /api/v1/info", s.require(s.systemInfo))
 	s.mux.HandleFunc("GET /api/v1/events", s.require(s.events))
 	s.mux.HandleFunc("POST /api/v1/calls", s.require(s.dial))
@@ -298,6 +299,24 @@ func (s *Server) contactNames(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	jsonOut(w, http.StatusOK, names)
+}
+func (s *Server) searchContacts(w http.ResponseWriter, r *http.Request) {
+	params := r.URL.Query()
+	query := strings.TrimSpace(params.Get("q"))
+	gatewayID := params.Get("gatewayId")
+	if len(query) > 320 || len([]rune(query)) > 80 || len(gatewayID) > 128 {
+		fail(w, http.StatusBadRequest, "INVALID_CONTACT_QUERY")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	contacts, err := s.app.SearchContacts(ctx, modem.Route{GatewayID: gatewayID}, query)
+	if err != nil {
+		fail(w, http.StatusServiceUnavailable, "CONTACTS_UNAVAILABLE")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	jsonOut(w, http.StatusOK, map[string][]modem.Contact{"contacts": contacts})
 }
 func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, s.app.SystemInfo())

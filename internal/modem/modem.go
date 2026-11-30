@@ -90,6 +90,11 @@ type Route struct {
 	SubscriptionID int    `json:"subscriptionId,omitempty"`
 }
 
+type Contact struct {
+	DisplayName string `json:"displayName"`
+	Number      string `json:"number"`
+}
+
 // RoutedController is implemented by multi-device controllers. The original
 // Controller API remains intact for SIM7600 and existing integrations.
 type RoutedController interface {

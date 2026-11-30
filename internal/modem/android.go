@@ -513,6 +513,17 @@ func (a *androidController) LookupContactNames(ctx context.Context, numbers []st
 	err = json.Unmarshal(response.Data, &names)
 	return names, err
 }
+func (a *androidController) SearchContacts(ctx context.Context, _ Route, query string) ([]Contact, error) {
+	response, err := a.request(ctx, "contacts.search", map[string]string{"query": query})
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		Contacts []Contact `json:"contacts"`
+	}
+	err = json.Unmarshal(response.Data, &data)
+	return data.Contacts, err
+}
 func (a *androidController) sendSMSSubscription(ctx context.Context, clientID, number, body, subscriptionID string) error {
 	_, err := a.request(ctx, "sms.send", map[string]any{
 		"clientId": clientID, "number": number, "body": body, "subscriptionId": subscriptionID,

@@ -465,6 +465,15 @@ func (s *Service) LookupContactNames(ctx context.Context, numbers []string) (map
 	}
 	return gateway.LookupContactNames(ctx, numbers)
 }
+func (s *Service) SearchContacts(ctx context.Context, route modem.Route, query string) ([]modem.Contact, error) {
+	gateway, ok := s.modem.(interface {
+		SearchContacts(context.Context, modem.Route, string) ([]modem.Contact, error)
+	})
+	if !ok {
+		return nil, errors.New("CONTACTS_UNAVAILABLE")
+	}
+	return gateway.SearchContacts(ctx, route, query)
+}
 
 func (s *Service) SendSMSRoute(ctx context.Context, raw, body string, route modem.Route) (*domain.Message, error) {
 	if !s.state.Settings().SMS {

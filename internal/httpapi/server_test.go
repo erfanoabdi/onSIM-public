@@ -52,13 +52,15 @@ func TestSetupLoginAndProtectedState(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("missing session cookie")
 	}
-	res, err = http.Get(server.URL + "/api/v1/contact-names?number=%2B12025550123")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated contact lookup status=%d", res.StatusCode)
+	for _, path := range []string{"/api/v1/contact-names?number=%2B12025550123", "/api/v1/contacts?q=Example"} {
+		res, err = http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated contact request %q status=%d", path, res.StatusCode)
+		}
 	}
 	req, _ := http.NewRequest(http.MethodGet, server.URL+"/api/v1/state", nil)
 	req.AddCookie(cookie)

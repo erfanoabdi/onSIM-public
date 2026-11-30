@@ -172,6 +172,13 @@ func (m *multiController) LookupContactNames(ctx context.Context, numbers []stri
 	}
 	return c.LookupContactNames(ctx, numbers)
 }
+func (m *multiController) SearchContacts(ctx context.Context, route Route, query string) ([]Contact, error) {
+	c, _, err := m.resolve(route)
+	if err != nil {
+		return nil, err
+	}
+	return c.SearchContacts(ctx, route, query)
+}
 func (m *multiController) Answer(ctx context.Context) error {
 	c, _ := m.current()
 	if c == nil {
