@@ -65,6 +65,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.require(s.logout))
 	s.mux.HandleFunc("GET /api/v1/state", s.require(s.snapshot))
+	s.mux.HandleFunc("GET /api/v1/contact-names", s.require(s.contactNames))
 	s.mux.HandleFunc("GET /api/v1/info", s.require(s.systemInfo))
 	s.mux.HandleFunc("GET /api/v1/events", s.require(s.events))
 	s.mux.HandleFunc("POST /api/v1/calls", s.require(s.dial))
@@ -275,6 +276,28 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, s.state.Snapshot(s.auth.Initialized(r.Context())))
+}
+func (s *Server) contactNames(w http.ResponseWriter, r *http.Request) {
+	numbers := r.URL.Query()["number"]
+	if len(numbers) == 0 || len(numbers) > 25 {
+		fail(w, http.StatusBadRequest, "INVALID_CONTACT_NUMBERS")
+		return
+	}
+	for _, number := range numbers {
+		if len(number) == 0 || len(number) > 32 {
+			fail(w, http.StatusBadRequest, "INVALID_CONTACT_NUMBERS")
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	names, err := s.app.LookupContactNames(ctx, numbers)
+	if err != nil {
+		fail(w, http.StatusServiceUnavailable, "CONTACTS_UNAVAILABLE")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	jsonOut(w, http.StatusOK, names)
 }
 func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, s.app.SystemInfo())

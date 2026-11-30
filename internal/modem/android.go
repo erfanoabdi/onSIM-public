@@ -504,6 +504,15 @@ func (a *androidController) DTMF(ctx context.Context, key string) error {
 func (a *androidController) SendSMS(ctx context.Context, clientID, number, body string) error {
 	return a.sendSMSSubscription(ctx, clientID, number, body, a.cfg.SubscriptionID)
 }
+func (a *androidController) LookupContactNames(ctx context.Context, numbers []string) (map[string]string, error) {
+	response, err := a.request(ctx, "contacts.lookup", map[string][]string{"numbers": numbers})
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string)
+	err = json.Unmarshal(response.Data, &names)
+	return names, err
+}
 func (a *androidController) sendSMSSubscription(ctx context.Context, clientID, number, body, subscriptionID string) error {
 	_, err := a.request(ctx, "sms.send", map[string]any{
 		"clientId": clientID, "number": number, "body": body, "subscriptionId": subscriptionID,

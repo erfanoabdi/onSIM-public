@@ -149,6 +149,7 @@ public class GatewayActivity extends Activity {
         String[] wanted = {
                 Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS,
                 Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS,
+                Manifest.permission.READ_CONTACTS,
                 Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG,
                 Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS,
                 Manifest.permission.READ_SMS, Manifest.permission.RECORD_AUDIO

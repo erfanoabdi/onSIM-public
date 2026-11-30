@@ -149,6 +149,19 @@ func testAndroidNetwork(t *testing.T, useWebSocket bool) {
 	if err := <-dialResult; err != nil {
 		t.Fatal(err)
 	}
+
+	contactNames := make(chan map[string]string, 1)
+	go func() {
+		names, _ := controller.(*androidController).LookupContactNames(ctx, []string{"+12025550123"})
+		contactNames <- names
+	}()
+	if err := requests.Decode(&command); err != nil || command.Action != "contacts.lookup" {
+		t.Fatalf("contact lookup command: %+v %v", command, err)
+	}
+	respond(command.ID, json.RawMessage(`{"+12025550123":"Example Contact"}`))
+	if names := <-contactNames; names["+12025550123"] != "Example Contact" {
+		t.Fatalf("contact names: %v", names)
+	}
 	if !controller.AudioCapable() {
 		t.Fatal("Companion audio status not applied")
 	}

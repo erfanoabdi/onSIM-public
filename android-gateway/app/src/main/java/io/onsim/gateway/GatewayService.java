@@ -26,6 +26,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.provider.Telephony;
+import android.provider.ContactsContract.PhoneLookup;
 import android.database.Cursor;
 import android.telecom.Call;
 import android.telecom.TelecomManager;
@@ -347,6 +348,9 @@ public class GatewayService extends Service {
                     sendSMS(data.getString("clientId"), data.getString("number"), data.getString("body"),
                             data.optString("subscriptionId", "auto"));
                     reply = response(id, new JSONObject());
+                    break;
+                case "contacts.lookup":
+                    reply = response(id, lookupContactNames(data.getJSONArray("numbers")));
                     break;
                 case "sms.delete":
                     int deleted = getContentResolver().delete(
@@ -747,6 +751,27 @@ public class GatewayService extends Service {
             }
         }
         telecom.placeCall(Uri.fromParts("tel", number, null), extras);
+    }
+
+    private JSONObject lookupContactNames(JSONArray numbers) throws JSONException {
+        if (numbers.length() > 25) throw new IllegalArgumentException("TOO_MANY_CONTACT_NUMBERS");
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException("CONTACTS_PERMISSION_REQUIRED");
+        }
+        JSONObject names = new JSONObject();
+        for (int i = 0; i < numbers.length(); i++) {
+            String number = numbers.getString(i);
+            if (!number.matches("[+0-9][0-9+*# ().-]{0,31}")) continue;
+            Uri uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+            try (Cursor cursor = getContentResolver().query(uri,
+                    new String[]{PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    String name = cursor.getString(0);
+                    if (name != null && !name.trim().isEmpty()) names.put(number, name);
+                }
+            }
+        }
+        return names;
     }
 
     private void sendSMS(String clientId, String number, String body, String requestedSub) throws Exception {

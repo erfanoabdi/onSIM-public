@@ -165,6 +165,13 @@ func (m *multiController) Dial(ctx context.Context, number string) error {
 func (m *multiController) SendSMS(ctx context.Context, id, number, body string) error {
 	return m.SendSMSRoute(ctx, Route{}, id, number, body)
 }
+func (m *multiController) LookupContactNames(ctx context.Context, numbers []string) (map[string]string, error) {
+	c, _, err := m.resolve(Route{})
+	if err != nil {
+		return nil, err
+	}
+	return c.LookupContactNames(ctx, numbers)
+}
 func (m *multiController) Answer(ctx context.Context) error {
 	c, _ := m.current()
 	if c == nil {

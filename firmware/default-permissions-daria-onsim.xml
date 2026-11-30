@@ -4,6 +4,7 @@
         <permission name="android.permission.CALL_PHONE" fixed="false"/>
         <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
         <permission name="android.permission.READ_PHONE_NUMBERS" fixed="false"/>
+        <permission name="android.permission.READ_CONTACTS" fixed="false"/>
         <permission name="android.permission.RECORD_AUDIO" fixed="false"/>
         <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
     </exception>

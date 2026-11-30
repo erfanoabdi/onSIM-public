@@ -30,8 +30,8 @@ android {
             foregroundType: systemEdition ? "specialUse" : "microphone",
             gatewayCallUi: (!systemEdition).toString(),
         ]
-        versionCode 16
-        versionName "1.5.3"
+        versionCode 17
+        versionName "1.5.4"
     }
 
     buildFeatures {
