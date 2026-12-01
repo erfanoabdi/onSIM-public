@@ -1,6 +1,7 @@
 package sipgateway
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -258,7 +259,7 @@ func (g *Gateway) bridgeDialog(ctx context.Context, callID string, dialog diago.
 	dtmf.OnDTMF(func(key rune) error {
 		return g.app.DTMF(context.Background(), callID, string(key))
 	})
-	decoder, err := audio.NewPCMDecoderReader(props.Codec.PayloadType, reader)
+	decoder, err := sipPCMReader(props.Codec.PayloadType, reader)
 	if err != nil {
 		return
 	}
@@ -274,6 +275,16 @@ func (g *Gateway) bridgeDialog(ctx context.Context, callID string, dialog diago.
 	if err = g.media.BridgePCM(ctx, callID, "sip", decoder, encoder); err != nil && !errors.Is(err, context.Canceled) {
 		g.log.Warn("SIP media ended", "call", callID, "error", err)
 	}
+}
+
+func sipPCMReader(payloadType uint8, encoded io.Reader) (io.Reader, error) {
+	decoder, err := audio.NewPCMDecoderReader(payloadType, encoded)
+	if err != nil {
+		return nil, err
+	}
+	// The bridge reads 20 ms at a time, but a G.711 RTP payload may be longer
+	// and the decoder needs two PCM bytes for each encoded byte.
+	return bufio.NewReaderSize(decoder, 2*diagomedia.RTPBufSize), nil
 }
 
 func (g *Gateway) waitForActive(ctx context.Context, callID, owner string) bool {

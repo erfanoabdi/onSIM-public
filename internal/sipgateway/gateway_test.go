@@ -1,6 +1,8 @@
 package sipgateway
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,20 @@ import (
 
 	"onsim/internal/store"
 )
+
+func TestSIPPCMReaderHandlesLargerPackets(t *testing.T) {
+	// One 40 ms PCMU packet decodes to 640 bytes. The bridge reads twice.
+	decoder, err := sipPCMReader(0, bytes.NewReader(bytes.Repeat([]byte{0xff}, 320)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, 320)
+	for i := 0; i < 2; i++ {
+		if _, err := io.ReadFull(decoder, chunk); err != nil || !bytes.Equal(chunk, make([]byte, 320)) {
+			t.Fatalf("read chunk %d: %v", i, err)
+		}
+	}
+}
 
 func TestRetrySchedule(t *testing.T) {
 	want := []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, time.Hour, time.Hour}
