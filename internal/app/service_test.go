@@ -75,6 +75,34 @@ func (m *testModem) values() (string, bool, bool) {
 	return m.dialed, m.answered, m.audioEnabled
 }
 
+func TestIncomingSMSDoesNotCollideWithOutgoingProviderID(t *testing.T) {
+	state, err := store.Open(t.TempDir() + "/state.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	service := New(state, &testModem{}, filter.New(state), slog.Default())
+	event := modem.Event{Type: "sms.received", ProviderID: "3", GatewayID: "android", Number: "+12025550123", Body: "test"}
+	if _, err := state.UpsertMessage(&domain.Message{
+		ID: "outgoing", ProviderID: event.ProviderID, GatewayID: event.GatewayID,
+		Direction: domain.Outgoing, Number: event.Number, Body: event.Body,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	service.handleModem(context.Background(), event)
+	service.handleModem(context.Background(), event)
+	event.Body = "different message after phone reset"
+	service.handleModem(context.Background(), event)
+	event.GatewayID = "another-phone"
+	service.handleModem(context.Background(), event)
+
+	messages := state.Snapshot(false).Messages
+	if len(messages) != 4 {
+		t.Fatalf("got %d messages, want one outgoing and three distinct incoming", len(messages))
+	}
+}
+
 func TestFirstAnswerClaimsMedia(t *testing.T) {
 	state, err := store.Open(t.TempDir() + "/state.db")
 	if err != nil {

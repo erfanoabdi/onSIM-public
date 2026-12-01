@@ -672,16 +672,18 @@ func (s *Service) handleModem(ctx context.Context, e modem.Event) {
 			s.notifyCallEnded(call)
 		}
 	case "sms.received":
-		if e.ProviderID != "" {
-			for _, existing := range s.state.Snapshot(false).Messages {
-				if existing.ProviderID == e.ProviderID {
-					return
-				}
-			}
-		}
 		number, err := filter.Normalize(e.Number, s.state.Settings().Country)
 		if err != nil {
 			number = e.Number
+		}
+		if e.ProviderID != "" {
+			for _, existing := range s.state.Snapshot(false).Messages {
+				if existing.Direction == domain.Incoming && existing.GatewayID == e.GatewayID &&
+					existing.ProviderID == e.ProviderID && existing.Number == number &&
+					(existing.Deleted || existing.Body == e.Body) {
+					return
+				}
+			}
 		}
 		d := s.filter.Decide(ctx, number, e.Body, "sms")
 		msg := &domain.Message{ID: domain.NewID("msg"), Conversation: number, Direction: domain.Incoming, Number: number, Body: e.Body, Status: "received", Unread: true, Filtered: d.Action == "block", Filter: d, ModemIndex: e.ModemIndex, ProviderID: e.ProviderID, CreatedAt: time.Now().UTC(), Version: 1, GatewayID: e.GatewayID, SubscriptionID: e.SubscriptionID}
