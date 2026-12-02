@@ -153,13 +153,13 @@ cat "$onsim_data/android.token"
 openssl x509 -in "$onsim_data/tls/onsim.crt" -noout -sha256 -fingerprint
 ```
 
-Start Asterisk and check that its Linphone registration reports `Registered`.
+Start Asterisk and check that the Linphone endpoint is loaded.
 
 ```sh
 docker run -d --name onsim-daria-asterisk --restart unless-stopped \
   --network host -v "$onsim_data:/var/lib/onsim" onsim-daria:local asterisk
 
-docker exec onsim-daria-asterisk asterisk -rx 'pjsip show registrations'
+docker exec onsim-daria-asterisk asterisk -rx 'pjsip show endpoint 1001'
 ```
 
 Open [onSIM on the Mac](http://127.0.0.1:18080), create the administrator

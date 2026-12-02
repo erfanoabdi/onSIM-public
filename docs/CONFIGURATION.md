@@ -61,8 +61,11 @@ deployment user:
 Set `ONSIM_LINPHONE_ACCOUNT_FILE` to that file, using its path inside the
 container for a container deployment. Restart onSIM to generate the PJSIP
 configuration, then restart Asterisk. Keep the Asterisk extension at `1001`
-and enable **SIP forwarding** in onSIM Settings. Check
-`asterisk -rx 'pjsip show registrations'` for a registered Linphone trunk.
+and enable **SIP forwarding** in onSIM Settings. Asterisk authenticates
+outbound calls without registering the gateway account as a SIP contact.
+When upgrading a running gateway with the old registration, run
+`asterisk -rx 'pjsip send unregister linphone-registration'` before restarting
+Asterisk to remove that contact immediately.
 
 Incoming calls ring in Linphone and in the web panel. Incoming SMS appear as
 plain-text Linphone chat messages from the gateway account, with the cellular

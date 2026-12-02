@@ -39,7 +39,7 @@ func TestLinphoneAccountGeneratesInboundOnlyAsteriskConfig(t *testing.T) {
 	}
 	for _, want := range []string{
 		"bind=127.0.0.1:5060", "verify_server=yes",
-		"client_uri=sip:gateway@sip.linphone.org",
+		"outbound_auth=linphone-auth", "from_user=gateway",
 		"contact=sip:iphone@sip.linphone.org:5061",
 		"context=linphone-closed",
 		"media_encryption=sdes",
@@ -50,5 +50,8 @@ func TestLinphoneAccountGeneratesInboundOnlyAsteriskConfig(t *testing.T) {
 	}
 	if strings.Contains(string(config), "[1001-auth]") {
 		t.Error("local SIP dialing endpoint still enabled")
+	}
+	if strings.Contains(string(config), "type=registration") {
+		t.Error("the outbound-only Linphone gateway must not register as a chat recipient")
 	}
 }

@@ -61,15 +61,6 @@ auth_type=userpass
 username=%[1]s
 password=%[2]s
 
-[linphone-registration]
-type=registration
-transport=transport-linphone
-outbound_auth=linphone-auth
-server_uri=sip:sip.linphone.org:5061
-client_uri=sip:%[1]s@sip.linphone.org
-contact_user=%[1]s
-retry_interval=60
-
 [1001]
 type=aor
 contact=sip:%[3]s@sip.linphone.org:5061
