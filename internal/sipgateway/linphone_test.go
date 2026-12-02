@@ -1,11 +1,60 @@
 package sipgateway
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/emiago/sipgo"
+	"github.com/emiago/sipgo/sip"
+
+	"onsim/internal/app"
+	"onsim/internal/domain"
+	"onsim/internal/modem"
 )
+
+type linphoneTestContacts struct{ modem.Controller }
+
+func (linphoneTestContacts) LookupContactNames(context.Context, modem.Route, []string) (map[string]string, error) {
+	return map[string]string{"+12025550123": "Erfan"}, nil
+}
+
+type captureSMSRequest struct{ request *sip.Request }
+
+var errSMSRequestCaptured = errors.New("SIP request captured")
+
+func (c *captureSMSRequest) Request(_ context.Context, req *sip.Request) (sip.ClientTransaction, error) {
+	c.request = req
+	return nil, errSMSRequestCaptured
+}
+
+func TestLinphoneSMSIncludesContactName(t *testing.T) {
+	ua, err := sipgo.NewUA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ua.Close() })
+	client, err := sipgo.NewClient(ua)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := &captureSMSRequest{}
+	client.TxRequester = capture
+	gateway := &Gateway{
+		app: app.New(nil, linphoneTestContacts{}, nil, nil), client: client,
+		linphone: &linphoneAccount{Username: "gateway", Recipient: "iphone"},
+	}
+	err = gateway.sendMessage(context.Background(), &domain.Message{Number: "+12025550123", Body: "test"})
+	if !errors.Is(err, errSMSRequestCaptured) {
+		t.Fatalf("expected SIP request, got %v", err)
+	}
+	if got := string(capture.request.Body()); got != "SMS from Erfan\n\ntest" {
+		t.Errorf("unexpected Linphone SMS body %q", got)
+	}
+}
 
 func TestLinphoneAccountGeneratesInboundOnlyAsteriskConfig(t *testing.T) {
 	dir := t.TempDir()

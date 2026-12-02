@@ -84,16 +84,15 @@ func (*testContactModem) LookupContactNames(_ context.Context, route modem.Route
 	return map[string]string{"+12025550123": "Erfan"}, nil
 }
 
-func TestMessageSender(t *testing.T) {
+func TestContactNameOrNumber(t *testing.T) {
 	service := &Service{modem: &testContactModem{}}
 	for _, tt := range []struct{ gateway, number, want string }{
 		{"sender-phone", "+12025550123", "Erfan"},
 		{"sender-phone", "+12025550124", "+12025550124"},
 		{"offline-phone", "+12025550123", "+12025550123"},
 	} {
-		msg := &domain.Message{GatewayID: tt.gateway, Number: tt.number}
-		if got := service.MessageSender(context.Background(), msg); got != tt.want {
-			t.Errorf("MessageSender(%q, %q) = %q, want %q", tt.gateway, tt.number, got, tt.want)
+		if got := service.ContactNameOrNumber(context.Background(), tt.gateway, tt.number); got != tt.want {
+			t.Errorf("ContactNameOrNumber(%q, %q) = %q, want %q", tt.gateway, tt.number, got, tt.want)
 		}
 	}
 }

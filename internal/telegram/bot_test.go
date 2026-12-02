@@ -21,6 +21,15 @@ import (
 	"onsim/internal/store"
 )
 
+type testContacts struct{ modem.Controller }
+
+func (m testContacts) LookupContactNames(_ context.Context, route modem.Route, numbers []string) (map[string]string, error) {
+	if route.GatewayID == "test-phone" {
+		return map[string]string{"+12025550123": "Erfan"}, nil
+	}
+	return nil, nil
+}
+
 func TestStartHelpAndCallConversation(t *testing.T) {
 	var mu sync.Mutex
 	var requests []map[string]any
@@ -50,7 +59,7 @@ func TestStartHelpAndCallConversation(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	controller := modem.New("mock", "", "", "", log)
-	service := app.New(state, controller, filter.New(state), log)
+	service := app.New(state, testContacts{controller}, filter.New(state), log)
 	bot := New(state, service, auth.New(state.DB(), time.Hour), "https://onsim.local", log)
 	bot.apiBase = api.URL + "/bot"
 
@@ -88,6 +97,16 @@ func TestStartHelpAndCallConversation(t *testing.T) {
 		t.Fatalf("confirmed Telegram call was not dialed: %#v", call)
 	}
 
+	bot.IncomingSMS(&domain.Message{ID: "sms", GatewayID: "test-phone", Number: "+12025550123", Body: "test"})
+	incoming := &domain.Call{
+		ID: "incoming", GatewayID: "test-phone", Number: "+12025550123",
+		State: domain.CallIncoming, StartedAt: time.Now(),
+	}
+	var caller string
+	bot.upsertCallNotification(incoming, &caller)
+	incoming.State = domain.CallEnded
+	bot.CallEnded(incoming)
+
 	mu.Lock()
 	defer mu.Unlock()
 	if len(requests) < 6 {
@@ -110,5 +129,16 @@ func TestStartHelpAndCallConversation(t *testing.T) {
 	}
 	if !foundHelp || !foundPrompt || !foundConfirm || !foundCallLink {
 		t.Fatalf("missing Telegram workflow responses: help=%v prompt=%v confirm=%v callLink=%v", foundHelp, foundPrompt, foundConfirm, foundCallLink)
+	}
+	for i, want := range []struct{ method, text string }{
+		{"sendMessage", "📩 New text message\nFrom: Erfan\n\ntest"},
+		{"sendMessage", "📞 Incoming call\nErfan\nDuration:"},
+		{"editMessageText", "📞 Call ended\nErfan\nDuration:"},
+	} {
+		request := requests[len(requests)-3+i]
+		text, _ := request["text"].(string)
+		if request["_method"] != want.method || !strings.HasPrefix(text, want.text) {
+			t.Errorf("missing contact name in %s notification: %q", want.method, text)
+		}
 	}
 }

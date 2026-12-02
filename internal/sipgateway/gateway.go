@@ -401,7 +401,7 @@ func (g *Gateway) deliverPending(ctx context.Context) {
 
 func (g *Gateway) sendMessage(parent context.Context, msg *domain.Message) error {
 	if g.linphone != nil {
-		sender := g.app.MessageSender(parent, msg)
+		sender := g.app.ContactNameOrNumber(parent, msg.GatewayID, msg.Number)
 		ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 		defer cancel()
 		return g.linphone.sendSMS(ctx, g.client, sender, msg.Body)

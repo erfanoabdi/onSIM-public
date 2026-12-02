@@ -64,7 +64,7 @@ func (b *Bot) IncomingSMS(msg *domain.Message) {
 	if !s.TelegramEnabled || s.TelegramToken == "" || s.TelegramChatID == 0 {
 		return
 	}
-	sender := b.app.MessageSender(context.Background(), msg)
+	sender := b.app.ContactNameOrNumber(context.Background(), msg.GatewayID, msg.Number)
 	text := fmt.Sprintf("📩 New text message\nFrom: %s\n\n%s", sender, msg.Body)
 	kb := inline([][]button{{{Text: "Reply", Data: "sms_reply:" + msg.ID}, {Text: "Delete", Data: "sms_delete:" + msg.ID}, {Text: "Block", Data: "sms_block:" + msg.ID}}})
 	_, _ = b.send(context.Background(), s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": kb})
@@ -72,6 +72,7 @@ func (b *Bot) IncomingSMS(msg *domain.Message) {
 
 func (b *Bot) IncomingCall(call *domain.Call) {
 	go func() {
+		var caller string
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		deadline := time.NewTimer(3 * time.Minute)
@@ -81,7 +82,7 @@ func (b *Bot) IncomingCall(call *domain.Call) {
 			if current == nil {
 				return
 			}
-			b.upsertCallNotification(current)
+			b.upsertCallNotification(current, &caller)
 			if current.State == domain.CallEnded || current.State == domain.CallFailed ||
 				(current.State == domain.CallActive && !current.Held) || current.MediaOwner == "voicemail" {
 				return
@@ -95,12 +96,15 @@ func (b *Bot) IncomingCall(call *domain.Call) {
 	}()
 }
 
-func (b *Bot) upsertCallNotification(call *domain.Call) {
+func (b *Bot) upsertCallNotification(call *domain.Call, caller *string) {
 	b.notificationMu.Lock()
 	defer b.notificationMu.Unlock()
 	s := b.state.Settings()
 	if !s.TelegramEnabled || s.TelegramToken == "" || s.TelegramChatID == 0 {
 		return
+	}
+	if *caller == "" {
+		*caller = b.app.ContactNameOrNumber(context.Background(), call.GatewayID, call.Number)
 	}
 	var messageID int64
 	var token string
@@ -126,7 +130,7 @@ func (b *Bot) upsertCallNotification(call *domain.Call) {
 		status = "Call ended"
 	}
 	elapsed := time.Since(call.StartedAt).Round(time.Second)
-	text := fmt.Sprintf("📞 %s\n%s\nDuration: %s", status, call.Number, elapsed)
+	text := fmt.Sprintf("📞 %s\n%s\nDuration: %s", status, *caller, elapsed)
 	var rows [][]button
 	if call.State != domain.CallEnded && call.State != domain.CallFailed && call.MediaOwner != "voicemail" {
 		holdLabel := "Hold"
@@ -162,7 +166,8 @@ func (b *Bot) upsertCallNotification(call *domain.Call) {
 }
 
 func (b *Bot) CallEnded(call *domain.Call) {
-	b.upsertCallNotification(call)
+	var caller string
+	b.upsertCallNotification(call, &caller)
 	_, _ = b.state.DB().Exec(`DELETE FROM telegram_call_messages WHERE call_id=?`, call.ID)
 }
 

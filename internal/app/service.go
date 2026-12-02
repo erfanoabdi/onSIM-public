@@ -466,14 +466,14 @@ func (s *Service) LookupContactNames(ctx context.Context, route modem.Route, num
 	return gateway.LookupContactNames(ctx, route, numbers)
 }
 
-func (s *Service) MessageSender(ctx context.Context, msg *domain.Message) string {
+func (s *Service) ContactNameOrNumber(ctx context.Context, gatewayID, number string) string {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	names, err := s.LookupContactNames(ctx, modem.Route{GatewayID: msg.GatewayID}, []string{msg.Number})
-	if name := strings.TrimSpace(names[msg.Number]); err == nil && name != "" {
+	names, err := s.LookupContactNames(ctx, modem.Route{GatewayID: gatewayID}, []string{number})
+	if name := strings.TrimSpace(names[number]); err == nil && name != "" {
 		return name
 	}
-	return msg.Number
+	return number
 }
 
 func (s *Service) SearchContacts(ctx context.Context, route modem.Route, query string) ([]modem.Contact, error) {
