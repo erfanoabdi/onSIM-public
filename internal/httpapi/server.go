@@ -292,7 +292,7 @@ func (s *Server) contactNames(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	names, err := s.app.LookupContactNames(ctx, numbers)
+	names, err := s.app.LookupContactNames(ctx, modem.Route{}, numbers)
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "CONTACTS_UNAVAILABLE")
 		return

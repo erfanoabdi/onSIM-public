@@ -456,15 +456,26 @@ func (s *Service) SendSMS(ctx context.Context, raw, body string) (*domain.Messag
 	return s.SendSMSRoute(ctx, raw, body, modem.Route{})
 }
 
-func (s *Service) LookupContactNames(ctx context.Context, numbers []string) (map[string]string, error) {
+func (s *Service) LookupContactNames(ctx context.Context, route modem.Route, numbers []string) (map[string]string, error) {
 	gateway, ok := s.modem.(interface {
-		LookupContactNames(context.Context, []string) (map[string]string, error)
+		LookupContactNames(context.Context, modem.Route, []string) (map[string]string, error)
 	})
 	if !ok {
 		return nil, errors.New("CONTACTS_UNAVAILABLE")
 	}
-	return gateway.LookupContactNames(ctx, numbers)
+	return gateway.LookupContactNames(ctx, route, numbers)
 }
+
+func (s *Service) MessageSender(ctx context.Context, msg *domain.Message) string {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	names, err := s.LookupContactNames(ctx, modem.Route{GatewayID: msg.GatewayID}, []string{msg.Number})
+	if name := strings.TrimSpace(names[msg.Number]); err == nil && name != "" {
+		return name
+	}
+	return msg.Number
+}
+
 func (s *Service) SearchContacts(ctx context.Context, route modem.Route, query string) ([]modem.Contact, error) {
 	gateway, ok := s.modem.(interface {
 		SearchContacts(context.Context, modem.Route, string) ([]modem.Contact, error)

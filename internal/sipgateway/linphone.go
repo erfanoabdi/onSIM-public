@@ -11,8 +11,6 @@ import (
 
 	"github.com/emiago/sipgo"
 	"github.com/emiago/sipgo/sip"
-
-	"onsim/internal/domain"
 )
 
 const linphoneDomain = "sip.linphone.org"
@@ -84,7 +82,7 @@ dtmf_mode=rfc4733
 `, a.Username, a.Password, a.Recipient)
 }
 
-func (a *linphoneAccount) sendSMS(ctx context.Context, client *sipgo.Client, msg *domain.Message) error {
+func (a *linphoneAccount) sendSMS(ctx context.Context, client *sipgo.Client, sender, body string) error {
 	to := sip.Uri{Scheme: "sip", User: a.Recipient, Host: linphoneDomain}
 	from := sip.Uri{Scheme: "sip", User: a.Username, Host: linphoneDomain}
 	target := to
@@ -94,7 +92,7 @@ func (a *linphoneAccount) sendSMS(ctx context.Context, client *sipgo.Client, msg
 	req.AppendHeader(&sip.ToHeader{Address: to})
 	req.AppendHeader(&sip.FromHeader{Address: from, Params: tagParams()})
 	req.AppendHeader(sip.NewHeader("Content-Type", "text/plain; charset=utf-8"))
-	req.SetBody([]byte("SMS from " + msg.Number + "\n\n" + msg.Body))
+	req.SetBody([]byte("SMS from " + sender + "\n\n" + body))
 	response, err := client.Do(ctx, req)
 	if err == nil && (response.StatusCode == sip.StatusUnauthorized || response.StatusCode == sip.StatusProxyAuthRequired) {
 		response, err = client.DoDigestAuth(ctx, req, response, sipgo.DigestAuth{Username: a.Username, Password: a.Password})

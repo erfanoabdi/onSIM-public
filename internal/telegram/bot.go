@@ -64,7 +64,8 @@ func (b *Bot) IncomingSMS(msg *domain.Message) {
 	if !s.TelegramEnabled || s.TelegramToken == "" || s.TelegramChatID == 0 {
 		return
 	}
-	text := fmt.Sprintf("📩 New text message\nFrom: %s\n\n%s", msg.Number, msg.Body)
+	sender := b.app.MessageSender(context.Background(), msg)
+	text := fmt.Sprintf("📩 New text message\nFrom: %s\n\n%s", sender, msg.Body)
 	kb := inline([][]button{{{Text: "Reply", Data: "sms_reply:" + msg.ID}, {Text: "Delete", Data: "sms_delete:" + msg.ID}, {Text: "Block", Data: "sms_block:" + msg.ID}}})
 	_, _ = b.send(context.Background(), s, "sendMessage", map[string]any{"chat_id": s.TelegramChatID, "text": text, "reply_markup": kb})
 }

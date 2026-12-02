@@ -75,6 +75,29 @@ func (m *testModem) values() (string, bool, bool) {
 	return m.dialed, m.answered, m.audioEnabled
 }
 
+type testContactModem struct{ testModem }
+
+func (*testContactModem) LookupContactNames(_ context.Context, route modem.Route, numbers []string) (map[string]string, error) {
+	if route.GatewayID != "sender-phone" {
+		return nil, errors.New("wrong gateway")
+	}
+	return map[string]string{"+12025550123": "Erfan"}, nil
+}
+
+func TestMessageSender(t *testing.T) {
+	service := &Service{modem: &testContactModem{}}
+	for _, tt := range []struct{ gateway, number, want string }{
+		{"sender-phone", "+12025550123", "Erfan"},
+		{"sender-phone", "+12025550124", "+12025550124"},
+		{"offline-phone", "+12025550123", "+12025550123"},
+	} {
+		msg := &domain.Message{GatewayID: tt.gateway, Number: tt.number}
+		if got := service.MessageSender(context.Background(), msg); got != tt.want {
+			t.Errorf("MessageSender(%q, %q) = %q, want %q", tt.gateway, tt.number, got, tt.want)
+		}
+	}
+}
+
 func TestIncomingSMSDoesNotCollideWithOutgoingProviderID(t *testing.T) {
 	state, err := store.Open(t.TempDir() + "/state.db")
 	if err != nil {

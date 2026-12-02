@@ -400,11 +400,14 @@ func (g *Gateway) deliverPending(ctx context.Context) {
 }
 
 func (g *Gateway) sendMessage(parent context.Context, msg *domain.Message) error {
+	if g.linphone != nil {
+		sender := g.app.MessageSender(parent, msg)
+		ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+		defer cancel()
+		return g.linphone.sendSMS(ctx, g.client, sender, msg.Body)
+	}
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
-	if g.linphone != nil {
-		return g.linphone.sendSMS(ctx, g.client, msg)
-	}
 	host, port, err := splitHostPort(g.cfg.Asterisk)
 	if err != nil {
 		return err

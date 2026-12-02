@@ -152,7 +152,7 @@ func testAndroidNetwork(t *testing.T, useWebSocket bool) {
 
 	contactNames := make(chan map[string]string, 1)
 	go func() {
-		names, _ := controller.(*androidController).LookupContactNames(ctx, []string{"+12025550123"})
+		names, _ := controller.(*androidController).LookupContactNames(ctx, Route{}, []string{"+12025550123"})
 		contactNames <- names
 	}()
 	if err := requests.Decode(&command); err != nil || command.Action != "contacts.lookup" {
