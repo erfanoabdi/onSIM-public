@@ -5,6 +5,7 @@ import { MessageSquarePlus, Send, Trash2, ShieldBan, ArrowLeft, Search, CheckChe
 import PageHeader from '../components/PageHeader.vue'
 import { refresh, state } from '../state'
 import { del, post } from '../api'
+import ContactPicker from '../components/ContactPicker.vue'
 import GatewayRouteSelect from '../components/GatewayRouteSelect.vue'
 import { selectedGatewayRoute } from '../gateways'
 const selected=ref(''),compose=ref(false),number=ref(''),body=ref(''),q=ref(''),busy=ref(false),readBusy=ref(false),error=ref('')
@@ -29,11 +30,16 @@ const time=(v:string)=>new Intl.DateTimeFormat('en',{month:'numeric',day:'numeri
 </script>
 <template><section class="messages-page"><PageHeader eyebrow="Messages" title="Messages" description="Sent and received messages are grouped by phone number."><button class="secondary compact read-all" :disabled="readBusy||!unreadCount" @click="readAll"><CheckCheck :size="17"/>{{readBusy?'Working…':`Mark all as read${unreadCount?` (${unreadCount})`:''}`}}</button><button class="primary compact" @click="compose=true;selected=''"><MessageSquarePlus :size="17"/>New text message</button></PageHeader><div class="messenger card">
   <aside class="threads" :class="{mobileHidden:selected||compose}"><label class="search"><Search/><input v-model="q" placeholder="Search conversations"/></label><button v-for="c in conversations" :key="c.id" @click="choose(c.number)" :class="{active:selected===c.number}"><span class="avatar">{{c.number.slice(-2)}}</span><div><b>{{c.displayName||c.number}}</b><p>{{c.lastBody||'Deleted'}}</p></div><span><time>{{time(c.lastAt)}}</time><i v-if="c.unread">{{c.unread}}</i></span></button><p v-if="!conversations.length" class="empty">No conversations yet</p></aside>
-  <main class="chat" :class="{mobileHidden:!selected&&!compose}"><header v-if="selected"><button class="mobile-back" @click="selected=''"><ArrowLeft/></button><span class="avatar">{{selected.slice(-2)}}</span><div><b>{{selectedName||selected}}</b><small>{{selectedName?selected:'Conversation'}}</small></div><button class="icon-btn" title="Block number" @click="block"><ShieldBan/></button></header><header v-else-if="compose"><button class="mobile-back" @click="compose=false"><ArrowLeft/></button><div><b>New message</b><small>Enter the recipient number</small></div></header>
+  <main class="chat" :class="{mobileHidden:!selected&&!compose}"><header v-if="selected"><button class="mobile-back" @click="selected=''"><ArrowLeft/></button><span class="avatar">{{selected.slice(-2)}}</span><div><b>{{selectedName||selected}}</b><small>{{selectedName?selected:'Conversation'}}</small></div><button class="icon-btn" title="Block number" @click="block"><ShieldBan/></button></header><header v-else-if="compose"><button class="mobile-back" @click="compose=false"><ArrowLeft/></button><div><b>New message</b></div></header>
     <div v-if="selected" class="bubbles"><div v-for="m in messages" :key="m.id" class="bubble-wrap" :class="m.direction"><div class="bubble"><p>{{m.body}}</p><footer>{{time(m.createdAt)}} · {{m.status}}<button @click="remove(m.id)"><Trash2 :size="13"/></button></footer></div></div><p v-if="!messages.length" class="empty">Start conversation</p></div>
-    <div v-else-if="compose" class="compose-target"><label>Recipient<input v-model="number" inputmode="tel" placeholder="+98 912 000 0000"/></label></div>
+    <div v-else-if="compose" class="compose-target"><label>Recipient<input v-model="number" inputmode="tel" placeholder="+98 912 000 0000"/></label><ContactPicker v-model="number" class="recipient-contacts"/></div>
     <div v-else class="chat-empty"><MessageSquarePlus/><h3>Select a conversation</h3><p>or start a new message</p></div>
     <GatewayRouteSelect v-if="selected||compose"/>
-    <form v-if="selected||compose" class="composer" @submit.prevent="send"><textarea v-model="body" maxlength="1000" placeholder="Type a message…" required/><button class="send" :disabled="busy||!body||(!selected&&!number)||!selectedGatewayRoute?.connected"><Send/></button><span v-if="error" class="form-error">{{errorText[error]||error}}</span></form>
+    <form v-if="selected||compose" class="composer" @submit.prevent="send"><textarea v-model="body" maxlength="1000" placeholder="Type a message…" required/><button class="send" aria-label="Send SMS" :disabled="busy||!body||(!selected&&!number)||!selectedGatewayRoute?.connected"><Send/></button><span v-if="error" class="form-error">{{errorText[error]||error}}</span></form>
   </main>
 </div></section></template>
+
+<style scoped>
+.compose-target { min-height: 0; overflow-y: auto; }
+.recipient-contacts { margin-top: 12px; }
+</style>
