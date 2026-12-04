@@ -5,11 +5,15 @@ import type { Call } from '../types'
 import { post } from '../api'
 import { connectCallMedia, type CallMediaSession, type CallMediaStatus } from '../media'
 import { playDTMFKey } from '../callAudio'
+import { findSpeakerOutput } from '../callPlayback'
 import { state } from '../state'
 const props=defineProps<{call:Call}>()
 const keypad=ref(false),busy=ref(false),mediaError=ref(''),mediaSession=ref<CallMediaSession>(),mediaConnecting=ref(false),tonePlaying=ref(false),toneNotice=ref(''),dtmfHistory=ref(''),now=ref(Date.now())
 const media=ref<CallMediaStatus>({phase:'negotiating',micLevel:0,packetsSent:0,bytesSent:0})
 const outputId=ref(''),outputBusy=ref(false),outputError=ref('')
+const speakerOutput=computed(()=>findSpeakerOutput(media.value.audioOutputs))
+const speakerOn=computed(()=>outputId.value===speakerOutput.value?.deviceId)
+let previousOutputId=''
 let clock:number|undefined,retryTimer:number|undefined,retryAttempt=0,destroyed=false
 const keys=['1','2','3','4','5','6','7','8','9','*','0','#']
 async function act(name:string,body:any={}){busy.value=true;try{await post(`/api/v1/calls/${props.call.id}/${name}`,body)}finally{busy.value=false}}
@@ -23,6 +27,7 @@ async function startMedia(){
   mediaConnecting.value=true
   mediaError.value=''
   outputId.value=''
+  previousOutputId=''
   outputError.value=''
   media.value={...media.value,phase:'negotiating',error:undefined,audioOutputs:undefined}
   try{
@@ -50,20 +55,29 @@ async function startMedia(){
     scheduleMediaRetry()
   }finally{mediaConnecting.value=false}
 }
-async function changeAudioOutput(event:Event){
+async function selectAudioOutput(deviceId:string){
   const session=mediaSession.value
-  if(!session)return
-  const select=event.target as HTMLSelectElement
-  const deviceId=select.value
+  if(!session||outputBusy.value||deviceId===outputId.value)return
   outputBusy.value=true
   outputError.value=''
   try{
     await session.selectAudioOutput(deviceId)
-    if(mediaSession.value===session)outputId.value=deviceId
+    if(mediaSession.value===session){
+      if(deviceId===speakerOutput.value?.deviceId)previousOutputId=outputId.value
+      outputId.value=deviceId
+    }
   }catch{
-    select.value=outputId.value
     if(mediaSession.value===session)outputError.value='Could not switch audio output.'
   }finally{outputBusy.value=false}
+}
+async function changeAudioOutput(event:Event){
+  const select=event.target as HTMLSelectElement
+  await selectAudioOutput(select.value)
+  select.value=outputId.value
+}
+function toggleSpeaker(){
+  const speaker=speakerOutput.value
+  if(speaker)void selectAudioOutput(speakerOn.value?previousOutputId:speaker.deviceId)
 }
 async function testTone(){if(!mediaSession.value||tonePlaying.value)return;tonePlaying.value=true;toneNotice.value='Sending a 2-second test tone…';try{await mediaSession.value.playTestTone();toneNotice.value='Test tone sent. Ask the other person if they heard it.'}catch(e:any){toneNotice.value=`Test tone failed: ${e.code||e.message}`}finally{tonePlaying.value=false}}
 async function sendDTMF(key:string){
@@ -97,13 +111,14 @@ onBeforeUnmount(()=>{destroyed=true;if(retryTimer)clearTimeout(retryTimer);media
     </div>
     <p v-if="call.mediaOwner==='sip'" class="media-error">The SIP client is handling call audio</p>
     <p v-if="call.mediaOwner==='voicemail'" class="voicemail-active">Voicemail is playing the greeting and recording the message.</p>
-    <label v-if="mediaSession&&media.audioOutputs?.length&&!call.held" class="call-output">
-      Audio output
-      <select :value="outputId" :disabled="outputBusy" @change="changeAudioOutput">
+    <div v-if="mediaSession&&media.audioOutputs?.length&&!call.held" class="call-output">
+      <label for="call-audio-output">Audio output</label>
+      <select id="call-audio-output" :value="outputId" :disabled="outputBusy" @change="changeAudioOutput">
         <option value="">Default</option>
         <option v-for="device in media.audioOutputs" :key="device.deviceId" :value="device.deviceId">{{device.label}}</option>
       </select>
-    </label>
+      <button v-if="speakerOutput" type="button" class="speaker-button" :aria-pressed="speakerOn" :disabled="outputBusy" @click="toggleSpeaker"><Volume2 :size="16"/>Speaker</button>
+    </div>
     <p v-if="outputError" class="media-error" role="status">{{outputError}}</p>
     <button v-if="call.mediaOwner!=='sip'&&call.mediaOwner!=='voicemail'&&state.snapshot?.settings.showTestTone" class="tone-test" :disabled="media.phase!=='bridged'||tonePlaying" @click="testTone"><Volume2 :size="17"/>{{tonePlaying?'Sending test tone…':'Send test tone'}}</button>
     <p v-if="toneNotice" class="tone-notice">{{toneNotice}}</p>
@@ -126,4 +141,6 @@ onBeforeUnmount(()=>{destroyed=true;if(retryTimer)clearTimeout(retryTimer);media
 <style scoped>
 .call-output { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; }
 .call-output select { flex: 1; min-width: 0; padding: 6px; border: 1px solid #53616d; border-radius: 6px; background: #293744; color: white; }
+.speaker-button { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; border: 1px solid #53616d; border-radius: 6px; background: #293744; color: white; }
+.speaker-button[aria-pressed="true"] { background: var(--green); color: #09241e; }
 </style>

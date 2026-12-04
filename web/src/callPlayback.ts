@@ -1,3 +1,7 @@
+export function findSpeakerOutput(devices:MediaDeviceInfo[]=[]){
+  return devices.find(device=>/^(?:(?:iPhone |built[ -]in )?(?:loudspeaker|speakers?)|speakers? \((?:iPhone|built[ -]in)\))$/i.test(device.label.trim()))
+}
+
 export function createCallPlayback(context:AudioContext){
   const input=context.createGain()
   input.connect(context.destination)
