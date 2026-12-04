@@ -1,5 +1,6 @@
 import { api, post } from './api'
 import { audioContext } from './callAudio'
+import { createCallPlayback } from './callPlayback'
 
 export interface CallMediaStatus {
   phase:'waiting_for_permission'|'negotiating'|'bridged'|'recovering'|'timeout'|'failed'
@@ -7,12 +8,14 @@ export interface CallMediaStatus {
   packetsSent:number
   bytesSent:number
   error?:string
+  audioOutputs?:MediaDeviceInfo[]
   timings?:Record<string,string>
 }
 
 export interface CallMediaSession {
   disconnect:()=>void
   playTestTone:()=>Promise<void>
+  selectAudioOutput:(deviceId:string)=>Promise<void>
 }
 
 interface BackendMediaStatus {
@@ -49,6 +52,7 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
   // Call activation arrives asynchronously. Use the context unlocked by the
   // page gesture and let WebRTC negotiate even if playback is still suspended.
   const context=audioContext()
+  const playback=createCallPlayback(context)
   const microphone=context.createMediaStreamSource(stream)
   const outgoing=context.createMediaStreamDestination()
   microphone.connect(outgoing)
@@ -59,7 +63,7 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
   pc.ontrack=e=>{
     remoteAudio?.disconnect()
     remoteAudio=context.createMediaStreamSource(new MediaStream([e.track]))
-    remoteAudio.connect(context.destination)
+    remoteAudio.connect(playback.input)
   }
   let disconnectTimer:number|undefined
   pc.onconnectionstatechange=()=>{
@@ -96,7 +100,12 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
   update({phase:'negotiating'})
   let stopped=false
   let backendPoll:number|undefined
-  const cleanup=()=>{if(stopped)return;stopped=true;clearInterval(meter);if(backendPoll)clearInterval(backendPoll);if(disconnectTimer)clearTimeout(disconnectTimer);pc.ontrack=null;remoteAudio?.disconnect();microphone.disconnect();stream.getTracks().forEach(t=>t.stop());outgoing.stream.getTracks().forEach(t=>t.stop());pc.close()}
+  const cleanup=()=>{if(stopped)return;stopped=true;clearInterval(meter);if(backendPoll)clearInterval(backendPoll);if(disconnectTimer)clearTimeout(disconnectTimer);pc.ontrack=null;remoteAudio?.disconnect();playback.disconnect();microphone.disconnect();stream.getTracks().forEach(t=>t.stop());outgoing.stream.getTracks().forEach(t=>t.stop());pc.close()}
+  if(!temp&&typeof HTMLMediaElement.prototype.setSinkId==='function'){
+    void navigator.mediaDevices.enumerateDevices().then(devices=>{
+      if(!stopped)update({audioOutputs:devices.filter(device=>device.kind==='audiooutput'&&device.label&&device.deviceId&&device.deviceId!=='default')})
+    }).catch(()=>{})
+  }
   const playTestTone=async()=>{
     if(stopped||pc.connectionState!=='connected')throw new Error('MEDIA_NOT_CONNECTED')
     await context.resume()
@@ -154,7 +163,7 @@ export async function connectCallMedia(callId:string, temp=false, onStatus?:(sta
     }
     await syncBackend()
     backendPoll=window.setInterval(()=>void syncBackend(),250)
-    return {disconnect:cleanup,playTestTone}
+    return {disconnect:cleanup,playTestTone,selectAudioOutput:playback.select}
   }catch(error){
     cleanup()
     throw error
