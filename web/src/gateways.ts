@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue'
-import { api } from './api'
-import type { SystemInfo } from './types'
+import { api, post } from './api'
+import type { Call, SystemInfo } from './types'
 
 export interface GatewayRoute {
   key:string
@@ -19,6 +19,12 @@ export const selectedGatewayRoute=computed(()=>{
   const selected=gatewayState.routes.find(route=>route.key===gatewayState.selectedKey)
   return selected||gatewayState.routes.find(route=>route.connected)||gatewayState.routes[0]
 })
+
+export async function dialNumber(number:string){
+  const route=selectedGatewayRoute.value
+  if(!route?.connected) throw new Error('The selected SIM is offline.')
+  return post<Call>('/api/v1/calls',{number,gatewayId:route.gatewayId,subscriptionId:route.subscriptionId})
+}
 
 export function selectGatewayRoute(key:string){
   gatewayState.selectedKey=key
